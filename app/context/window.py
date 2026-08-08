@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
+from app.config.settings import MAX_HISTORY_MESSAGES, MAX_TOOL_OUTPUTS, MAX_TOTAL_CONTEXT_CHARACTERS
 from app.context.models import ContextEntry, ContextRole
 
 
@@ -12,10 +13,10 @@ from app.context.models import ContextEntry, ContextRole
 class ContextWindow:
     """Limits the number and aggregate size of retained context entries."""
 
-    max_user_messages: int = 10
-    max_assistant_messages: int = 10
-    max_tool_outputs: int = 5
-    max_total_characters: int = 30_000
+    max_user_messages: int = MAX_HISTORY_MESSAGES
+    max_assistant_messages: int = MAX_HISTORY_MESSAGES
+    max_tool_outputs: int = MAX_TOOL_OUTPUTS
+    max_total_characters: int = MAX_TOTAL_CONTEXT_CHARACTERS
 
     def __post_init__(self) -> None:
         if min(self.max_user_messages, self.max_assistant_messages, self.max_tool_outputs, self.max_total_characters) < 0:

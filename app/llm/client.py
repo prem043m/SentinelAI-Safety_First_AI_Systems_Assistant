@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import json
 import time
+from typing import Any, Iterator
 import requests
 
 from app.config.settings import MODEL_NAME, OLLAMA_URL, REQUEST_TIMEOUT
 from app.core.logger import RequestLogger
-from app.core.timing import record_timing
+from app.core.timing import record_timing, record_metadata
 from app.llm.service import LLMService
 
 logger = RequestLogger("SentinelAI.LLMClient")
@@ -72,6 +73,29 @@ class LLMClient(LLMService):
         json_time_ms = (json_parsed - stream_completed) * 1000.0
         total_time_ms = (json_parsed - start_post) * 1000.0
 
+        # Extract Ollama native metrics
+        total_duration_ns = data.get("total_duration")
+        load_duration_ns = data.get("load_duration")
+        prompt_eval_count = data.get("prompt_eval_count")
+        eval_count = data.get("eval_count")
+        eval_duration_ns = data.get("eval_duration")
+
+        total_duration_ms = total_duration_ns / 1_000_000.0 if total_duration_ns is not None else None
+        load_duration_ms = load_duration_ns / 1_000_000.0 if load_duration_ns is not None else None
+        eval_duration_ms = eval_duration_ns / 1_000_000.0 if eval_duration_ns is not None else None
+
+        tokens_sec = None
+        if eval_count is not None and eval_duration_ns:
+            tokens_sec = eval_count / (eval_duration_ns / 1_000_000_000.0)
+
+        record_metadata("model_name", MODEL_NAME)
+        record_metadata("input_tokens", prompt_eval_count if prompt_eval_count is not None else "N/A")
+        record_metadata("output_tokens", eval_count if eval_count is not None else "N/A")
+        record_metadata("tokens_per_second", tokens_sec if tokens_sec is not None else "N/A")
+        record_metadata("load_duration_ms", load_duration_ms if load_duration_ms is not None else "N/A")
+        record_metadata("generation_duration_ms", eval_duration_ms if eval_duration_ms is not None else "N/A")
+        record_metadata("ollama_total_duration_ms", total_duration_ms if total_duration_ms is not None else "N/A")
+
         # Record timing metrics
         record_timing("llm_post_waiting", post_time_ms)
         record_timing("llm_stream_reading", stream_time_ms)
@@ -87,6 +111,94 @@ class LLMClient(LLMService):
         )
 
         return data["response"]
+
+    def generate_stream(self, prompt: str) -> Iterator[str]:
+        """Send *prompt* to Ollama and yield response tokens as they arrive.
+
+        Uses Ollama's native streaming API (``"stream": True``).
+        Records first-token latency and aggregate token throughput on completion.
+
+        Args:
+            prompt: The fully-constructed prompt string.
+
+        Yields:
+            Response text chunks (tokens) as they arrive from Ollama.
+
+        Raises:
+            requests.exceptions.ConnectionError: Ollama is unreachable.
+            requests.exceptions.Timeout: Request exceeded the timeout.
+            requests.exceptions.HTTPError: Non-2xx status code.
+        """
+        url = f"{OLLAMA_URL}/api/generate"
+        payload = {
+            "model": MODEL_NAME,
+            "prompt": prompt,
+            "stream": True,
+        }
+
+        logger.info(
+            "Sending streaming prompt to Ollama model '%s' (%d chars)...",
+            MODEL_NAME,
+            len(prompt),
+        )
+
+        start = time.perf_counter()
+        first_token_time: float | None = None
+        total_tokens = 0
+        total_eval_duration_ns: int | None = None
+        load_duration_ns: int | None = None
+
+        response = requests.post(url, json=payload, timeout=REQUEST_TIMEOUT, stream=True)
+        response.raise_for_status()
+
+        for raw_line in response.iter_lines():
+            if not raw_line:
+                continue
+            try:
+                chunk = json.loads(raw_line)
+            except json.JSONDecodeError:
+                continue
+
+            token = chunk.get("response", "")
+            if token:
+                if first_token_time is None:
+                    first_token_time = time.perf_counter()
+                    first_token_ms = (first_token_time - start) * 1000.0
+                    record_timing("llm_first_token", first_token_ms)
+                    logger.info("First token received in %.1f ms", first_token_ms)
+                total_tokens += 1
+                yield token
+
+            if chunk.get("done"):
+                total_eval_duration_ns = chunk.get("eval_duration")
+                load_duration_ns = chunk.get("load_duration")
+                prompt_eval_count = chunk.get("prompt_eval_count")
+                eval_count = chunk.get("eval_count")
+                break
+
+        total_ms = (time.perf_counter() - start) * 1000.0
+        record_timing("llm_request", total_ms)
+
+        load_duration_ms = load_duration_ns / 1_000_000.0 if load_duration_ns is not None else None
+        eval_duration_ms = total_eval_duration_ns / 1_000_000.0 if total_eval_duration_ns is not None else None
+
+        tokens_sec = None
+        if total_eval_duration_ns and eval_count:
+            tokens_sec = eval_count / (total_eval_duration_ns / 1_000_000_000.0)
+
+        record_metadata("model_name", MODEL_NAME)
+        record_metadata("input_tokens", prompt_eval_count if prompt_eval_count is not None else "N/A")
+        record_metadata("output_tokens", eval_count if eval_count is not None else "N/A")
+        record_metadata("tokens_per_second", tokens_sec if tokens_sec is not None else "N/A")
+        record_metadata("load_duration_ms", load_duration_ms if load_duration_ms is not None else "N/A")
+        record_metadata("generation_duration_ms", eval_duration_ms if eval_duration_ms is not None else "N/A")
+
+        logger.info(
+            "Streaming complete: tokens=%s, tokens/sec=%.1f, total=%.1f ms",
+            eval_count or total_tokens,
+            tokens_sec or 0.0,
+            total_ms,
+        )
 
     def warm_up(self) -> dict[str, Any]:
         """Check connection to Ollama, retrieve model status, and trigger model warming.
@@ -105,39 +217,59 @@ class LLMClient(LLMService):
             "details": {}
         }
 
+        # 1. Check connection and list models
         try:
-            # 1. Check connection and list models
             res_tags = requests.get(url_tags, timeout=5)
             if res_tags.status_code == 200:
                 status["connected"] = True
                 models = [m["name"] for m in res_tags.json().get("models", [])]
-                # Match name exactly or by prefix/tagless name
                 model_base = MODEL_NAME.split(":")[0]
                 if MODEL_NAME in models or any(model_base in m for m in models):
                     status["model_installed"] = True
-            
-            # 2. Get model details
-            if status["model_installed"]:
+                else:
+                    logger.warning("Ollama model '%s' is not installed.", MODEL_NAME)
+            else:
+                logger.warning("Ollama tags API returned status code %d.", res_tags.status_code)
+        except requests.exceptions.ConnectionError as e:
+            logger.error("Ollama server is unreachable (connection refused/failed). Details: %s", e)
+            return status
+        except requests.exceptions.Timeout as e:
+            logger.error("Ollama tags API request timed out. Details: %s", e)
+            return status
+        except Exception as e:
+            logger.error("Error connecting to Ollama: %s", e)
+            return status
+
+        # 2. Get model details
+        if status["model_installed"]:
+            try:
                 res_show = requests.post(url_show, json={"name": MODEL_NAME}, timeout=5)
                 if res_show.status_code == 200:
                     status["details"] = res_show.json()
-            
-            # 3. Warm/load the model (triggering initial load latency)
+                else:
+                    logger.warning("Ollama show API returned status code %d for model '%s'.", res_show.status_code, MODEL_NAME)
+            except Exception as e:
+                logger.warning("Failed to retrieve model details from Ollama: %s", e)
+
+        # 3. Warm/load the model
+        if status["model_installed"]:
             logger.info("Warming up Ollama model '%s' (this may take a few seconds)...", MODEL_NAME)
             start_time = time.perf_counter()
-            res_gen = requests.post(
-                url_generate,
-                json={"model": MODEL_NAME, "prompt": "", "keep_alive": "10m"},
-                timeout=REQUEST_TIMEOUT
-            )
-            elapsed = time.perf_counter() - start_time
-            if res_gen.status_code == 200:
-                status["warm"] = True
-                logger.info("Ollama model '%s' warmed successfully in %.2f seconds.", MODEL_NAME, elapsed)
-            else:
-                logger.warning("Ollama model warming request returned status: %d", res_gen.status_code)
-
-        except Exception as e:
-            logger.error("Failed to connect/warm Ollama model: %s", e)
+            try:
+                res_gen = requests.post(
+                    url_generate,
+                    json={"model": MODEL_NAME, "prompt": "", "keep_alive": "10m"},
+                    timeout=REQUEST_TIMEOUT
+                )
+                elapsed = time.perf_counter() - start_time
+                if res_gen.status_code == 200:
+                    status["warm"] = True
+                    logger.info("Ollama model '%s' warmed successfully in %.2f seconds.", MODEL_NAME, elapsed)
+                else:
+                    logger.error("Ollama model warming failed with status code %d.", res_gen.status_code)
+            except requests.exceptions.Timeout as e:
+                logger.error("Ollama model warming request timed out after %d seconds.", REQUEST_TIMEOUT)
+            except Exception as e:
+                logger.error("Ollama model warming failed with exception: %s", e)
 
         return status

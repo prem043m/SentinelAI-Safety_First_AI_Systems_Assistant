@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+from app.config.settings import MAX_HISTORY_MESSAGES, MAX_TOOL_OUTPUTS
 from app.context.models import ContextEntry, ContextRole
 
 if TYPE_CHECKING:
@@ -28,12 +29,12 @@ class ContextFormatter:
         """Format prior conversation, tool output, and the current request."""
         entries_list = list(entries)
         conversation = [entry for entry in entries_list if entry.role in {ContextRole.USER, ContextRole.ASSISTANT}]
-        # Cap to last 10 messages (approx 5 exchanges) to control token size
-        conversation = conversation[-10:]
+        # Cap to last N messages to control token size
+        conversation = conversation[-MAX_HISTORY_MESSAGES:]
 
         tools = [entry for entry in entries_list if entry.role is ContextRole.TOOL]
-        # Cap to last 5 tool outputs to prevent token bloat
-        tools = tools[-5:]
+        # Cap to last N tool outputs to prevent token bloat
+        tools = tools[-MAX_TOOL_OUTPUTS:]
 
         systems = [entry for entry in entries_list if entry.role is ContextRole.SYSTEM]
         parts: list[str] = ["[SESSION CONTEXT]"]

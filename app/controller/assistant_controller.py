@@ -12,6 +12,7 @@ IDs are tracked across all execution layers.
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from app.context.manager import ContextManager
 from app.core.history import ExecutionHistory, ExecutionRecord
@@ -162,24 +163,36 @@ class AssistantController:
                 timings = get_timings()
                 meta = get_metadata()
 
+                def format_ms(val):
+                    return f"{val:.1f} ms" if val is not None and isinstance(val, (int, float)) else "N/A"
+
+                def format_tokens_sec(val):
+                    return f"{val:.1f}" if isinstance(val, (int, float)) else str(val)
+
                 summary_lines = [
                     "",
                     "================ REQUEST SUMMARY ================",
-                    f"Request ID             : {request_id}",
-                    f"Prompt Hash            : {meta.get('prompt_hash', 'N/A')}",
-                    f"Planner                : {timings.get('planning', 0.0):.1f} ms",
-                    f"Policy                 : {timings.get('policy_evaluation', 0.0):.1f} ms",
-                    f"Executor               : {timings.get('tool_execution', 0.0):.1f} ms",
-                    f"ContextResolver        : {timings.get('ContextResolver', 0.0):.1f} ms",
-                    f"PromptBuilder          : {timings.get('PromptBuilder', 0.0):.1f} ms",
-                    f"Prompt Size            : {meta.get('prompt_chars', 0):,} chars (≈{meta.get('prompt_tokens', 0):,} tokens)",
-                    f"  System Prompt        : {meta.get('system_chars', 0):,} chars",
-                    f"  Conversation History : {meta.get('conversation_chars', 0):,} chars ({meta.get('prompt_history', 0)} messages)",
-                    f"  Artifacts Injected   : {meta.get('artifact_chars', 0):,} chars ({meta.get('prompt_artifacts', 0)} artifacts)",
-                    f"LLM Request            : {timings.get('LLMRequest', 0.0):.1f} ms",
-                    f"Response Length        : {meta.get('response_length', 0):,} chars",
-                    f"Artifacts Used         : {meta.get('artifacts_used', 'None')}",
-                    f"Total                  : {timings.get('total', 0.0):.1f} ms",
+                    f"Request ID       : {request_id}",
+                    f"Planner          : {format_ms(timings.get('planning'))}",
+                    f"Policy           : {format_ms(timings.get('policy_evaluation'))}",
+                    f"Executor         : {format_ms(timings.get('tool_execution'))}",
+                    f"ContextResolver  : {format_ms(timings.get('ContextResolver'))}",
+                    f"PromptBuilder    : {format_ms(timings.get('PromptBuilder'))}",
+                    "",
+                    f"Model            : {meta.get('model_name', 'N/A')}",
+                    f"Prompt Tokens    : {meta.get('input_tokens', 'N/A')}",
+                    f"Output Tokens    : {meta.get('output_tokens', 'N/A')}",
+                    f"Tokens/sec       : {format_tokens_sec(meta.get('tokens_per_second', 'N/A'))}",
+                    f"Load Duration    : {format_ms(meta.get('load_duration_ms'))}",
+                    f"LLM Total        : {format_ms(timings.get('LLMRequest') or timings.get('llm_request'))}",
+                    "",
+                    f"Prompt Size      : {meta.get('prompt_chars', 0):,} chars",
+                    f"Response Length  : {meta.get('response_length', 0):,} chars",
+                    "",
+                    f"Artifacts Used   : {meta.get('artifacts_used', 'None')}",
+                    f"History Messages : {meta.get('prompt_history', 'N/A')}",
+                    "",
+                    f"Total            : {format_ms(timings.get('total'))}",
                     "================================================="
                 ]
                 logger.info("\n".join(summary_lines))
@@ -206,3 +219,23 @@ class AssistantController:
         if chat_tool and hasattr(chat_tool, "_llm") and hasattr(chat_tool._llm, "warm_up"):
             return chat_tool._llm.warm_up()
         return {}
+
+    def set_streaming_callback(self, callback: Any | None) -> None:
+        """Register a streaming callback on the ChatTool.
+
+        When set, chat responses are displayed token-by-token via the callback
+        instead of being returned as a single string.
+
+        Args:
+            callback: A callable accepting a single str token, or None to disable.
+        """
+        chat_tool = self.executor._registry.get("llm")
+        if chat_tool and hasattr(chat_tool, "_streaming_callback"):
+            chat_tool._streaming_callback = callback
+
+    def is_streaming_active(self) -> bool:
+        """Return True if the ChatTool has a streaming callback registered."""
+        chat_tool = self.executor._registry.get("llm")
+        if chat_tool and hasattr(chat_tool, "_streaming_callback"):
+            return chat_tool._streaming_callback is not None
+        return False

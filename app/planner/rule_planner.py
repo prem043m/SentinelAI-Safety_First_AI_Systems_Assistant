@@ -166,14 +166,20 @@ class RulePlanner(PlannerStrategy):
     def _normalize_path(path: str) -> str:
         """Normalize extracted file path string (e.g. 'the README.md file' -> 'README.md')."""
         path = path.strip()
-        # Strip leading "the "
+        path = path.rstrip(".?")
+        
         if path.lower().startswith("the "):
             path = path[4:].strip()
-        # Strip trailing " file" or " files"
-        if path.lower().endswith(" file"):
+            
+        lower_path = path.lower()
+        if lower_path.endswith(" file"):
             path = path[:-5].strip()
-        elif path.lower().endswith(" files"):
+        elif lower_path.endswith(" files"):
             path = path[:-6].strip()
-        # Strip trailing punctuation
+        elif lower_path.endswith(" directory"):
+            path = path[:-10].strip()
+        elif lower_path.endswith(" folder"):
+            path = path[:-7].strip()
+            
         path = path.rstrip(".?")
         return path

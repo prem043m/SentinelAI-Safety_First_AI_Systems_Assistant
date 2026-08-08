@@ -17,7 +17,7 @@ Future providers (not yet implemented):
 """
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Iterator
 
 
 class LLMService(ABC):
@@ -44,6 +44,19 @@ class LLMService(ABC):
             Any exception if the LLM call fails.
         """
         raise NotImplementedError
+
+    def generate_stream(self, prompt: str) -> Iterator[str]:
+        """Send *prompt* to the LLM and yield response chunks.
+
+        Default implementation falls back to generate().
+
+        Args:
+            prompt: The fully-constructed prompt string.
+
+        Yields:
+            Response text chunks as they arrive.
+        """
+        yield self.generate(prompt)
 
     def warm_up(self) -> dict[str, Any]:
         """Verify LLM status and warm/load the model.

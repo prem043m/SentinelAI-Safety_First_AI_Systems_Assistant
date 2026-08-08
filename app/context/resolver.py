@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Sequence
 
+from app.config.settings import MAX_ARTIFACTS_INJECTED
 from app.artifacts.models import Artifact
 from app.context.models import ContextEntry
 
@@ -127,8 +128,8 @@ class ContextResolver:
 
         # Sort by score (descending), then by recency (timestamp descending)
         scored_artifacts.sort(key=lambda x: (x[0], x[1].timestamp), reverse=True)
-        # Cap to top 1 artifact to prevent token bloat
-        selected_artifacts = [item[1] for item in scored_artifacts][:1]
+        # Cap to top N artifacts to prevent token bloat
+        selected_artifacts = [item[1] for item in scored_artifacts][:MAX_ARTIFACTS_INJECTED]
 
         # Log resolution result
         selected_ids = [a.id for a in selected_artifacts]
