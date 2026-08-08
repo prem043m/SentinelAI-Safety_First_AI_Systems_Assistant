@@ -14,9 +14,9 @@ class RulePlanner(PlannerStrategy):
         # Check for recognized domain but unsupported operations (Unsupported Capability)
         unsupported_rules = [
             (r"\b(delete|remove|rm|erase|destroy)\b", "File deletion is not supported."),
-            (r"\b(copy|cp|duplicate|clone)\b", "File copying is not supported."),
+            (r"\b(copy|cp|duplicate|clone)\b(?!.*\bclipboard\b)", "File copying is not supported."),
             (r"\b(move|mv|rename)\b", "File moving/renaming is not supported."),
-            (r"\b(write|create|make|touch|mkdir|edit|modify)\s+(file|directory|folder)\b", "Creating/modifying files or directories is not supported."),
+            (r"\b(write|create|make|touch|mkdir|edit|modify)\s+(file|directory|folder)\b(?!.*\bclipboard\b)", "Creating/modifying files or directories is not supported."),
             (r"\b(shutdown|restart|reboot|logoff|log\s*out|lock|sleep|hibernate)\b", "System power actions are not supported."),
             (r"\b(refresh|reload)\s+(applications|apps)\b", "Refreshing applications registry is not supported."),
             (r"\b(install|uninstall)\s+(app|application|program|software)\b", "Installing or uninstalling applications is not supported."),
@@ -35,6 +35,34 @@ class RulePlanner(PlannerStrategy):
         for command in COMMANDS:
             if self._matches(command["patterns"], normalized_input):
                 return deepcopy(command["plan"])
+
+        # ── Clipboard: read ───────────────────────────────────────
+        clipboard_read_match = re.search(
+            r"\b(?:read|show|paste|display|get|what(?:'s|\s+is)\s+in)\s+(?:my\s+)?clipboard\b",
+            normalized_input,
+            re.IGNORECASE,
+        )
+
+        if clipboard_read_match:
+            return Plan(
+                intent="read_clipboard",
+                tool="clipboard",
+                parameters={},
+            )
+
+        # ── Clipboard: write ──────────────────────────────────────
+        clipboard_write_match = re.search(
+            r"(?:copy|write)\s+(.+?)\s+to\s+(?:the\s+)?clipboard",
+            normalized_input,
+            re.IGNORECASE,
+        )
+
+        if clipboard_write_match:
+            return Plan(
+                intent="write_clipboard",
+                tool="clipboard",
+                parameters={"text": clipboard_write_match.group(1).strip()},
+            )
 
         github_match = re.search(
             r"(?:open|go\s+to|browse|visit|navigate\s+to)\s+"
@@ -115,6 +143,7 @@ class RulePlanner(PlannerStrategy):
                 tool="filesystem",
                 parameters={"path": self._normalize_path(list_match.group(1))},
             )
+
 
         return Plan(
             intent="chat",

@@ -17,6 +17,7 @@ from app.tools.application.tool import ApplicationTool
 from app.tools.base import Tool
 from app.tools.browser.tool import BrowserTool
 from app.tools.chat.tool import ChatTool
+from app.tools.clipboard.tool import ClipboardTool
 from app.tools.filesystem.tool import FilesystemTool
 
 
@@ -50,5 +51,6 @@ def create_default_registry(
         "application": ApplicationTool(registry=app_registry),
         "filesystem": FilesystemTool(),
         "browser": BrowserTool(),
+        "clipboard": ClipboardTool(),
         "llm": ChatTool(llm=llm_service, context_manager=ctx),
     }

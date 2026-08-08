@@ -9,6 +9,18 @@ POLICY_RULES = {
         "confirmation": False,
     },
 
+    "read_clipboard": {
+        "allowed": True,
+        "risk": RiskLevel.LOW,
+        "confirmation": False,
+    },
+
+    "write_clipboard": {
+        "allowed": True,
+        "risk": RiskLevel.MEDIUM,
+        "confirmation": True,
+    },
+
     "open_browser": {
         "allowed": True,
         "risk": RiskLevel.LOW,

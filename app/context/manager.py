@@ -160,6 +160,13 @@ class ContextManager:
             metadata["name"] = app_name
             artifact_type = ExecutionArtifactType.APPLICATION
 
+        # Clipboard Tool
+        elif tool == "clipboard":
+            if intent == "read_clipboard":
+                name = "Clipboard content"
+                content = data.get("content") or result.message
+                artifact_type = ExecutionArtifactType.CLIPBOARD
+
 
         self._artifact_counter += 1
         artifact_id = f"ART-{self._artifact_counter:03d}"
