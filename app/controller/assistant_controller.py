@@ -322,6 +322,8 @@ class AssistantController:
                         f"Output Tokens    : {meta.get('output_tokens', 'N/A')}",
                         f"Tokens/sec       : {format_tokens_sec(meta.get('tokens_per_second', 'N/A'))}",
                         f"Load Duration    : {format_ms(meta.get('load_duration_ms'))}",
+                        f"LLM First Token  : {format_ms(timings.get('llm_first_token'))}",
+                        f"LLM Generation   : {format_ms(meta.get('generation_duration_ms'))}",
                         f"LLM Total        : {format_ms(timings.get('LLMRequest') or timings.get('llm_request'))}",
                     ])
                 else:

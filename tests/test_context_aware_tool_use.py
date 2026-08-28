@@ -75,10 +75,10 @@ def test_terminal_command_then_query_output(controller):
     assert art.content == "Python 3.13.5"
     assert "python_version" in art.name
 
-    # Step 2: "what did that command return?"
+    # Step 2: "explain what that command returned" (Transformational LLM query)
     with patch("app.llm.client.LLMClient.generate") as mock_generate:
         mock_generate.return_value = "The command returned Python 3.13.5."
-        res = controller.process_message("what did that command return?")
+        res = controller.process_message("explain what that command returned")
 
         assert "Python 3.13.5" in res
         prompt_arg = mock_generate.call_args[0][0]

@@ -238,10 +238,25 @@ class RulePlanner(PlannerStrategy):
 
     @staticmethod
     def _normalize_command_text(text: str) -> str:
-        """Normalize common one-word typos in the leading command verb."""
-        tokens = text.split(maxsplit=1)
-        if not tokens:
+        """Normalize common typos in user command text and verbs."""
+        if not text:
             return text
+
+        # Word replacements for common typos
+        typo_map = {
+            r"\b(summerize|summarise|sumarize|sumarise)\b": "summarize",
+            r"\b(clipbard|clipbd|clip-board)\b": "clipboard",
+            r"\b(verion|vrsion)\b": "version",
+            r"\b(explen|explain)\b": "explain",
+        }
+
+        normalized = text
+        for pattern, replacement in typo_map.items():
+            normalized = re.sub(pattern, replacement, normalized, flags=re.IGNORECASE)
+
+        tokens = normalized.split(maxsplit=1)
+        if not tokens:
+            return normalized
 
         command_verbs = [
             "open",
@@ -255,10 +270,14 @@ class RulePlanner(PlannerStrategy):
             "browse",
             "visit",
             "navigate",
+            "summarize",
+            "explain",
+            "copy",
+            "write",
         ]
         match = get_close_matches(tokens[0].lower(), command_verbs, n=1, cutoff=0.75)
         if not match:
-            return text
+            return normalized
 
         if len(tokens) == 1:
             return match[0]
