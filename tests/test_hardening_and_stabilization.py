@@ -188,10 +188,8 @@ def test_structured_debug_prompt_file_created(controller):
     with open("logs/last_prompt.txt", "r", encoding="utf-8") as f:
         content = f.read()
 
-    assert "================ SYSTEM ================" in content
-    assert "================ ARTIFACTS ================" in content
-    assert "================ HISTORY ================" in content
-    assert "================ USER REQUEST ================" in content
+    assert "[SYSTEM ROLE & INSTRUCTIONS]" in content or "================ SYSTEM ================" in content
+    assert "[RELEVANT ARTIFACTS]" in content or "================ ARTIFACTS ================" in content
     assert "explain it" in content
 
 

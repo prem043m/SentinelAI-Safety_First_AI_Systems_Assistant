@@ -216,9 +216,9 @@ class ContextManager:
         """Resolve and rank context (history and artifacts) for a user query."""
         return self.resolver.resolve(user_query, self.history(), self.artifact_store.list_all())
 
-    def build_chat_prompt_resolved(self, resolved: ResolvedContext, current_user_request: str) -> str:
+    def build_chat_prompt_resolved(self, resolved: ResolvedContext, current_user_request: str, budget: dict[str, Any] | None = None) -> str:
         """Return a full chat prompt including resolved artifacts."""
-        return self._formatter.build_chat_prompt_resolved(resolved, current_user_request)
+        return self._formatter.build_chat_prompt_resolved(resolved, current_user_request, budget=budget)
 
     def history(self) -> tuple[ContextEntry, ...]:
         """Return an immutable snapshot in insertion order."""

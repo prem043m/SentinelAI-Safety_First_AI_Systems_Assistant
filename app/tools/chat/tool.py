@@ -9,6 +9,7 @@ from typing import Callable
 
 import requests
 
+from app.config.settings import get_context_budget
 from app.context.manager import ContextManager
 from app.llm.service import LLMService
 from app.models.plan import Plan
@@ -107,9 +108,12 @@ class ChatTool(Tool):
                     )
 
             # ── Transformational Queries / Conversational LLM Path ─────────
+            budget = get_context_budget()
+            max_art_chars = budget.get("max_artifact_chars", 6000)
+
             with timer_scope("PromptBuilder"):
                 logger.info("Building chat prompt from resolved context...")
-                chat_prompt: str = self._context_manager.build_chat_prompt_resolved(resolved, prompt)
+                chat_prompt: str = self._context_manager.build_chat_prompt_resolved(resolved, prompt, budget=budget)
 
             # Calculate detailed character breakdown
             user_chars = len(prompt)
@@ -119,6 +123,8 @@ class ChatTool(Tool):
             total_chars = len(chat_prompt)
             est_tokens = total_chars // 4
             prompt_hash = hashlib.sha256(chat_prompt.encode("utf-8")).hexdigest()[:12]
+
+            is_truncated = any(len(art.content) > max_art_chars for art in resolved.artifacts) or "[TRUNCATED FOR CONTEXT BUDGET]" in chat_prompt
 
             record_metadata("prompt_chars", total_chars)
             record_metadata("prompt_tokens", est_tokens)
@@ -130,44 +136,23 @@ class ChatTool(Tool):
             record_metadata("artifact_chars", artifact_chars)
             record_metadata("system_chars", system_chars)
             record_metadata("prompt_hash", prompt_hash)
+            record_metadata("truncated", is_truncated)
 
             logger.info(
-                "Prompt Metrics: total_chars=%d (user=%d, history=%d, artifacts=%d, system=%d), est_tokens=%d, hash=%s",
-                total_chars,
-                user_chars,
-                history_chars,
+                "Context Budget: history=%d, artifact_chars=%d, total_chars=%d, est_tokens=%d, truncated=%s",
+                len(resolved.conversation_history),
                 artifact_chars,
-                system_chars,
+                total_chars,
                 est_tokens,
-                prompt_hash,
+                str(is_truncated).lower(),
             )
 
-            # Format human-readable structured debug prompt file
+            # Format human-readable structured debug prompt file (exact prompt sent to LLM)
             try:
                 os.makedirs("logs", exist_ok=True)
-                formatted_debug_prompt = (
-                    f"================ SYSTEM ================\n"
-                    f"{self._context_manager._formatter._CHAT_INSTRUCTIONS}\n\n"
-                    f"================ ARTIFACTS ================\n"
-                )
-                if resolved.artifacts:
-                    for art in resolved.artifacts:
-                        formatted_debug_prompt += f"[{art.id}] Type: {art.type.value.upper()} | Name: {art.name}\n{art.content}\n\n"
-                else:
-                    formatted_debug_prompt += "None\n\n"
-
-                formatted_debug_prompt += f"================ HISTORY ================\n"
-                if resolved.conversation_history:
-                    for entry in resolved.conversation_history:
-                        formatted_debug_prompt += f"{entry.role.value.capitalize()}: {entry.content}\n"
-                else:
-                    formatted_debug_prompt += "None\n"
-
-                formatted_debug_prompt += f"\n================ USER REQUEST ================\n{prompt}\n"
-
                 with open("logs/last_prompt.txt", "w", encoding="utf-8") as f:
-                    f.write(formatted_debug_prompt)
-                logger.info("Saved structured debug prompt to 'logs/last_prompt.txt'")
+                    f.write(chat_prompt)
+                logger.info("Saved exact minimized prompt to 'logs/last_prompt.txt'")
             except Exception as e:
                 logger.warning("Failed to save debug prompt file: %s", e)
 

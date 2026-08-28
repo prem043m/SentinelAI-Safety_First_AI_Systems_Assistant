@@ -5,7 +5,14 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from app.config.settings import MAX_HISTORY_MESSAGES, MAX_TOOL_OUTPUTS
+from app.config.settings import (
+    MAX_ARTIFACT_CHARS,
+    MAX_ARTIFACTS_INJECTED,
+    MAX_HISTORY_MESSAGES,
+    MAX_TOOL_OUTPUTS,
+    MAX_TOTAL_CONTEXT_CHARS,
+    get_context_budget,
+)
 from app.context.models import ContextEntry, ContextRole
 
 if TYPE_CHECKING:
@@ -31,8 +38,13 @@ class ContextFormatter:
         self,
         entries: Iterable[ContextEntry],
         current_user_request: str | None = None,
+        max_history: int | None = None,
+        max_tools: int | None = None,
     ) -> str:
         """Format prior conversation, tool output, and the current request."""
+        history_limit = max_history if max_history is not None else MAX_HISTORY_MESSAGES
+        tools_limit = max_tools if max_tools is not None else MAX_TOOL_OUTPUTS
+
         entries_list = list(entries)
 
         # Deduplicate consecutive entries with identical role and content
@@ -42,11 +54,15 @@ class ContextFormatter:
                 continue
             deduped.append(entry)
 
+        # Exclude entries matching current user request if provided
+        if current_user_request:
+            deduped = [e for e in deduped if e.content != current_user_request]
+
         conversation = [entry for entry in deduped if entry.role in {ContextRole.USER, ContextRole.ASSISTANT}]
-        conversation = conversation[-MAX_HISTORY_MESSAGES:]
+        conversation = conversation[-history_limit:]
 
         tools = [entry for entry in deduped if entry.role is ContextRole.TOOL]
-        tools = tools[-MAX_TOOL_OUTPUTS:]
+        tools = tools[-tools_limit:]
 
         systems = [entry for entry in deduped if entry.role is ContextRole.SYSTEM]
         parts: list[str] = ["[SESSION CONTEXT]"]
@@ -72,48 +88,77 @@ class ContextFormatter:
         self,
         resolved: ResolvedContext,
         current_user_request: str | None = None,
+        max_artifact_chars: int | None = None,
+        max_artifacts_injected: int | None = None,
+        max_history: int | None = None,
     ) -> str:
         """Format resolved context history along with any relevant artifacts."""
+        art_char_limit = max_artifact_chars if max_artifact_chars is not None else MAX_ARTIFACT_CHARS
+        art_count_limit = max_artifacts_injected if max_artifacts_injected is not None else MAX_ARTIFACTS_INJECTED
+
         parts: list[str] = []
 
         # 1. Format relevant artifacts
-        if resolved.artifacts:
+        artifacts_to_inject = list(resolved.artifacts)[:art_count_limit]
+        if artifacts_to_inject:
             parts.append("[RELEVANT ARTIFACTS]")
-            for art in resolved.artifacts:
+            for art in artifacts_to_inject:
+                content_copy = art.content
+                if len(content_copy) > art_char_limit:
+                    content_copy = content_copy[:art_char_limit] + "\n... [TRUNCATED FOR CONTEXT BUDGET]"
+
                 parts.extend([
                     f"Artifact ID: {art.id}",
                     f"Type: {art.type.value.upper()}",
                     f"Name: {art.name}",
                     "Content:",
-                    art.content,
+                    content_copy,
                     ""  # blank spacer line
                 ])
 
         # 2. Format standard conversation context
-        parts.append(self.build_context(resolved.conversation_history, current_user_request))
+        parts.append(self.build_context(resolved.conversation_history, current_user_request, max_history=max_history))
         return "\n".join(parts)
 
     def build_chat_prompt(
         self,
         entries: Iterable[ContextEntry],
         current_user_request: str,
+        budget: dict[str, Any] | None = None,
     ) -> str:
         """Build the legacy chat prompt from session context and the request."""
-        context = self.build_context(entries, current_user_request)
+        b = budget or get_context_budget()
+        context = self.build_context(entries, current_user_request, max_history=b.get("max_history_messages"))
         return f"[SYSTEM ROLE & INSTRUCTIONS]\n{self._CHAT_INSTRUCTIONS}\n\n{context}"
 
     def build_chat_prompt_resolved(
         self,
         resolved: ResolvedContext,
         current_user_request: str,
+        budget: dict[str, Any] | None = None,
     ) -> str:
-        """Build the full chat prompt using resolved history and artifacts."""
-        context = self.build_resolved_context(resolved, None)
-        return (
+        """Build the full chat prompt using resolved history, artifacts, and context budget."""
+        b = budget or get_context_budget()
+        context = self.build_resolved_context(
+            resolved,
+            None,
+            max_artifact_chars=b.get("max_artifact_chars"),
+            max_artifacts_injected=b.get("max_artifacts_injected"),
+            max_history=b.get("max_history_messages"),
+        )
+        prompt = (
             f"[SYSTEM ROLE & INSTRUCTIONS]\n"
             f"{self._CHAT_INSTRUCTIONS}\n\n"
             f"{context}\n\n"
             f"[USER REQUEST]\n"
             f"{current_user_request}"
         )
+
+        max_total_chars = b.get("max_total_context_chars", MAX_TOTAL_CONTEXT_CHARS)
+        if len(prompt) > max_total_chars:
+            # Safely cap prompt size
+            prompt = prompt[:max_total_chars] + "\n... [TRUNCATED TOTAL CONTEXT BUDGET]"
+
+        return prompt
+
 
