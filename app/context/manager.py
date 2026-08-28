@@ -1,7 +1,4 @@
-"""Session-only owner of context entries observed from the execution pipeline."""
-
-from __future__ import annotations
-
+from dataclasses import dataclass
 import logging
 from typing import Any
 
@@ -13,10 +10,19 @@ from app.context.policy import ContextPolicy
 from app.context.resolver import ContextResolver, ResolvedContext
 from app.context.window import ContextWindow
 from app.core.request_context import get_request_id
+from app.models.plan import Plan
 from app.tools.result import ExecutionResult
 
 logger = logging.getLogger("SentinelAI.ContextManager")
 
+
+@dataclass(frozen=True, slots=True)
+class PendingConfirmation:
+    plan: Plan
+    request_id: str
+    risk_level: str
+    message: str
+    timestamp: float
 
 
 class ContextManager:
@@ -39,6 +45,8 @@ class ContextManager:
         self.artifact_store = ArtifactStore()
         self.resolver = ContextResolver()
         self._artifact_counter = 0
+        self.pending_confirmation: PendingConfirmation | None = None
+
 
     def add_user_message(self, content: str, metadata: dict[str, Any] | None = None) -> ContextEntry | None:
         return self._add(content, ContextRole.USER, ContextSource.USER, metadata)
@@ -167,6 +175,13 @@ class ContextManager:
                 content = data.get("content") or result.message
                 artifact_type = ExecutionArtifactType.CLIPBOARD
 
+        # Terminal Tool
+        elif tool == "terminal":
+            name = f"Terminal: {intent}"
+            content = result.message
+            artifact_type = ExecutionArtifactType.TEXT
+
+
 
         self._artifact_counter += 1
         artifact_id = f"ART-{self._artifact_counter:03d}"
@@ -214,6 +229,7 @@ class ContextManager:
         self._entries.clear()
         self.artifact_store.clear()
         self._artifact_counter = 0
+        self.pending_confirmation = None
 
     def trim(self) -> None:
         """Apply configured window limits to the current session."""

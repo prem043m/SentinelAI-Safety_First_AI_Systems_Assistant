@@ -19,6 +19,7 @@ from app.tools.browser.tool import BrowserTool
 from app.tools.chat.tool import ChatTool
 from app.tools.clipboard.tool import ClipboardTool
 from app.tools.filesystem.tool import FilesystemTool
+from app.tools.terminal.tool import TerminalTool
 
 
 def create_default_registry(
@@ -52,5 +53,6 @@ def create_default_registry(
         "filesystem": FilesystemTool(),
         "browser": BrowserTool(),
         "clipboard": ClipboardTool(),
+        "terminal": TerminalTool(),
         "llm": ChatTool(llm=llm_service, context_manager=ctx),
     }

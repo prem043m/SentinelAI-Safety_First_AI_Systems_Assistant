@@ -23,6 +23,15 @@ class RulePlanner(PlannerStrategy):
         ]
 
         normalized_lower = normalized_input.lower()
+        if any(term in normalized_lower for term in ("python", "git", "whoami", "hostname", "systeminfo", "where", "run", "execute")):
+            if any(char in normalized_lower for char in ("&", "|", ";", ">", "<", "$", "`")):
+                return Plan(
+                    intent="unsupported_operation",
+                    tool="unknown",
+                    parameters={"query": user_input, "reason": "Command chaining, redirection, pipes, and subshell syntax are not supported."},
+                    outcome=PlanOutcome.UNSUPPORTED,
+                )
+
         for pattern, reason in unsupported_rules:
             if re.search(pattern, normalized_lower):
                 return Plan(
@@ -144,6 +153,71 @@ class RulePlanner(PlannerStrategy):
                 parameters={"path": self._normalize_path(list_match.group(1))},
             )
 
+
+        # ── Terminal: python_version ──────────────────────────────
+        if re.search(r"\b(?:check\s+)?python\s+version\b|\bwhat\s+version\s+of\s+python\b", normalized_input, re.IGNORECASE):
+            return Plan(
+                intent="python_version",
+                tool="terminal",
+                parameters={},
+            )
+
+        # ── Terminal: git_version ─────────────────────────────────
+        if re.search(r"\bgit\s+version\b|\bwhat\s+version\s+of\s+git\b", normalized_input, re.IGNORECASE):
+            return Plan(
+                intent="git_version",
+                tool="terminal",
+                parameters={},
+            )
+
+        # ── Terminal: whoami ──────────────────────────────────────
+        if re.search(r"\bwho\s+am\s+i\b|\bshow\s+current\s+user\b", normalized_input, re.IGNORECASE):
+            return Plan(
+                intent="whoami",
+                tool="terminal",
+                parameters={},
+            )
+
+        # ── Terminal: hostname ────────────────────────────────────
+        if re.search(r"\bwhat\s+is\s+my\s+hostname\b|\bshow\s+hostname\b", normalized_input, re.IGNORECASE):
+            return Plan(
+                intent="hostname",
+                tool="terminal",
+                parameters={},
+            )
+
+        # ── Terminal: system_info ─────────────────────────────────
+        if re.search(r"\bshow\s+system\s+information\b|\bsystem\s+info\b", normalized_input, re.IGNORECASE):
+            return Plan(
+                intent="system_info",
+                tool="terminal",
+                parameters={},
+            )
+
+        # ── Terminal: where ───────────────────────────────────────
+        where_match = re.search(r"\bwhere\s+is\s+(\S+)\b", normalized_input, re.IGNORECASE)
+        if where_match:
+            target = where_match.group(1).strip().rstrip("?.")
+            return Plan(
+                intent="where",
+                tool="terminal",
+                parameters={"executable": target},
+            )
+
+        # Unsupported terminal / arbitrary execution block
+        unsupported_term_match = re.search(
+            r"\b(run|execute|open|start|launch)\s+(powershell|cmd|terminal|shell|bash|sh|script|command|git|pip|python)\b"
+            r"|\b(powershell|cmd\.exe|powershell\.exe|bash|sh|curl|wget|git\s+reset|git\s+status|pip\s+install)\b",
+            normalized_input,
+            re.IGNORECASE,
+        )
+        if unsupported_term_match:
+            return Plan(
+                intent="unsupported_operation",
+                tool="unknown",
+                parameters={"query": user_input, "reason": "Arbitrary command execution is not supported. SentinelAI only supports designated diagnostic terminal commands."},
+                outcome=PlanOutcome.UNSUPPORTED,
+            )
 
         return Plan(
             intent="chat",

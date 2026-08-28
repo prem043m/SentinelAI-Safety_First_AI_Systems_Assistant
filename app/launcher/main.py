@@ -52,7 +52,7 @@ def main():
 
         # For streaming chat, tokens were already printed by _stream_token.
         # For non-streaming tools, print the response now.
-        if not controller.is_streaming_active():
+        if not controller.was_last_request_streamed():
             print(response, end="")
         print("\n")
 

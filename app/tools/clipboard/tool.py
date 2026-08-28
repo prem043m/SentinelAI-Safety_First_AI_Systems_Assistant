@@ -180,7 +180,7 @@ class ClipboardTool(Tool):
             return ExecutionResult(
                 success=True,
                 message="The clipboard is currently empty.",
-                data={"content": "", "length": 0},
+                data={"content": "", "length": 0, "type": "clipboard"},
             )
 
         # Truncate very large clipboard content before injecting into context
@@ -195,11 +195,12 @@ class ClipboardTool(Tool):
         logger.info("Clipboard read: %d characters.", len(text))
         return ExecutionResult(
             success=True,
-            message=text,
+            message=f"Clipboard contents:\n\n{text}",
             data={
                 "content": text,
                 "length": len(text),
                 "source": "clipboard",
+                "type": "clipboard",
             },
         )
 
@@ -224,9 +225,10 @@ class ClipboardTool(Tool):
                 data={"error": str(exc)},
             )
 
-        logger.info("Clipboard write successful.")
+        logger.info("Clipboard write successful: %d characters.", len(text))
         return ExecutionResult(
             success=True,
-            message=f"Copied {len(text):,} characters to clipboard.",
+            message=f"Copied {len(text):,} characters to the clipboard.",
             data={"length": len(text)},
         )
+

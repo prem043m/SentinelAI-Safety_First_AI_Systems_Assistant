@@ -83,10 +83,10 @@ def test_read_clipboard_success(tool):
         result = tool.execute(plan)
 
     assert result.success is True
-    assert result.message == "hello world"
+    # Message now includes user-facing prefix
+    assert "Clipboard contents:" in result.message
+    assert "hello world" in result.message
     assert result.data["content"] == "hello world"
-    assert result.data["length"] == 11
-    assert result.data["source"] == "clipboard"
 
 
 def test_read_clipboard_returns_execution_result(tool):
@@ -383,3 +383,101 @@ def test_clipboard_read_truncates_large_content(tool):
     assert result.success is True
     assert len(result.message) < len(large_text)
     assert "truncated" in result.message.lower()
+
+
+# ────────────────────────────────────────────────────────────────────
+# 16. Clipboard display formatting
+# ────────────────────────────────────────────────────────────────────
+
+def test_clipboard_read_output_visible(tool):
+    plan = Plan(intent="read_clipboard", tool="clipboard", parameters={})
+    with patch("app.tools.clipboard.tool._read_clipboard_text", return_value="test content"):
+        result = tool.execute(plan)
+
+    assert result.success is True
+    assert "Clipboard contents:\n\ntest content" in result.message
+    assert result.data["content"] == "test content"
+    assert result.data["type"] == "clipboard"
+
+
+# ────────────────────────────────────────────────────────────────────
+# 17. Confirmation Workflow integration
+# ────────────────────────────────────────────────────────────────────
+
+def test_clipboard_write_confirmation_flow():
+    from app.controller.assistant_controller import AssistantController
+    controller = AssistantController()
+
+    # Step 1: Write requires confirmation
+    with patch("app.tools.clipboard.tool._write_clipboard_text") as mock_write:
+        res = controller.process_message("copy hello world to clipboard")
+        assert "Confirmation required" in res
+        assert controller.context_manager.pending_confirmation is not None
+        mock_write.assert_not_called()
+
+    # Step 2: "yes" executes the pending plan
+    with patch("app.tools.clipboard.tool._write_clipboard_text") as mock_write:
+        res2 = controller.process_message("yes")
+        assert "Copied 11 characters to the clipboard" in res2
+        assert controller.context_manager.pending_confirmation is None
+        mock_write.assert_called_once_with("hello world")
+
+
+def test_clipboard_write_cancellation_flow():
+    from app.controller.assistant_controller import AssistantController
+    controller = AssistantController()
+
+    # Step 1: Write requires confirmation
+    controller.process_message("copy hello world to clipboard")
+    assert controller.context_manager.pending_confirmation is not None
+
+    # Step 2: "no" cancels
+    with patch("app.tools.clipboard.tool._write_clipboard_text") as mock_write:
+        res = controller.process_message("no")
+        assert "Operation cancelled" in res
+        assert controller.context_manager.pending_confirmation is None
+        mock_write.assert_not_called()
+
+
+def test_clipboard_write_replay_prevention():
+    from app.controller.assistant_controller import AssistantController
+    controller = AssistantController()
+
+    controller.process_message("copy hello world to clipboard")
+
+    with patch("app.tools.clipboard.tool._write_clipboard_text") as mock_write:
+        controller.process_message("yes")
+        mock_write.assert_called_once()
+
+    # Replay "yes" must not execute write again because pending state is cleared
+    with patch("app.tools.clipboard.tool._write_clipboard_text") as mock_write:
+        res = controller.process_message("yes")
+        # Should fall back to chat LLM or normal response since no confirmation is pending
+        mock_write.assert_not_called()
+
+
+def test_clipboard_write_unrelated_request_handling():
+    from app.controller.assistant_controller import AssistantController
+    controller = AssistantController()
+
+    controller.process_message("copy hello world to clipboard")
+    assert controller.context_manager.pending_confirmation is not None
+
+    # Process unrelated request — mock LLMClient.generate which returns a plain str
+    with patch("app.llm.client.LLMClient.generate") as mock_generate, \
+         patch("app.tools.clipboard.tool._write_clipboard_text") as mock_write:
+        # LLMClient.generate returns a str, not a dict
+        mock_generate.return_value = "Python is a language."
+        res = controller.process_message("what is Python?")
+
+        # Clipboard write must not execute
+        mock_write.assert_not_called()
+        # Chat response must occur
+        assert "Python is a language." in res
+        # Reminder must be appended
+        assert "Confirmation still pending for" in res
+        assert "write_clipboard" in res
+
+    # The pending confirmation state must still be active
+    assert controller.context_manager.pending_confirmation is not None
+

@@ -101,6 +101,42 @@ POLICY_RULES = {
         "confirmation": True,
     },
 
+    "python_version": {
+        "allowed": True,
+        "risk": RiskLevel.LOW,
+        "confirmation": False,
+    },
+
+    "git_version": {
+        "allowed": True,
+        "risk": RiskLevel.LOW,
+        "confirmation": False,
+    },
+
+    "whoami": {
+        "allowed": True,
+        "risk": RiskLevel.LOW,
+        "confirmation": False,
+    },
+
+    "hostname": {
+        "allowed": True,
+        "risk": RiskLevel.LOW,
+        "confirmation": False,
+    },
+
+    "system_info": {
+        "allowed": True,
+        "risk": RiskLevel.MEDIUM,
+        "confirmation": False,
+    },
+
+    "where": {
+        "allowed": True,
+        "risk": RiskLevel.LOW,
+        "confirmation": False,
+    },
+
     "unsupported_operation": {
         "allowed": False,
         "risk": RiskLevel.HIGH,
