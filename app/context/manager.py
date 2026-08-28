@@ -179,7 +179,7 @@ class ContextManager:
         elif tool == "terminal":
             name = f"Terminal: {intent}"
             content = result.message
-            artifact_type = ExecutionArtifactType.TEXT
+            artifact_type = ExecutionArtifactType.TERMINAL
 
 
 
