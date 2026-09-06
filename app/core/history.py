@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Sequence
 
+from app.policy.version import POLICY_VERSION
+
 logger = logging.getLogger("SentinelAI.ExecutionHistory")
 
 
@@ -27,6 +29,8 @@ class ExecutionRecord:
         tool_result: The executed tool's result, if executed.
         timings: Latency metrics recorded across different layers (in ms).
         success: True if the request was processed without exceptions.
+        policy_version: Policy revision identifier (defaults to POLICY_VERSION).
+        parent_request_id: Correlation ID of parent request if confirmed execution.
     """
 
     request_id: str
@@ -36,6 +40,8 @@ class ExecutionRecord:
     tool_result: Any | None = None
     timings: dict[str, float] = field(default_factory=dict)
     success: bool = True
+    policy_version: str = POLICY_VERSION
+    parent_request_id: str | None = None
     timestamp: float = field(default_factory=lambda: datetime.now(timezone.utc).timestamp())
 
 

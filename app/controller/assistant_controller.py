@@ -22,6 +22,7 @@ from app.core.timing import clear_timings, get_timings, record_timing, timer_sco
 from app.models.plan import PlanOutcome
 from app.planner.planner import Planner
 from app.policy.engine import PolicyEngine
+from app.policy.version import POLICY_VERSION
 from app.tools.executor import ToolExecutor
 from app.tools.registry import create_default_registry
 
@@ -297,7 +298,9 @@ class AssistantController:
                 if parent_request_id:
                     summary_lines.append(f"Parent Request ID: {parent_request_id}")
 
+                pol_ver = getattr(decision, "policy_version", POLICY_VERSION)
                 summary_lines.extend([
+                    f"Policy Version   : {pol_ver}",
                     f"Outcome          : {outcome}",
                     f"Confirmation     : {confirmation_status}",
                 ])
@@ -354,6 +357,8 @@ class AssistantController:
                     tool_result=result,
                     timings=timings,
                     success=success,
+                    policy_version=pol_ver,
+                    parent_request_id=parent_request_id,
                 )
                 self.history.add_record(record)
 

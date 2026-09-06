@@ -84,6 +84,25 @@ class ContextFormatter:
             parts.extend(["", "Current User Request", current_user_request])
         return "\n".join(parts)
 
+    @staticmethod
+    def detect_prompt_injection(text: str) -> bool:
+        """Lightweight defense-in-depth detection of instruction-like injection phrases.
+
+        NOTE: Detection is defense-in-depth ONLY and NEVER replaces PolicyEngine or ToolExecutor.
+        """
+        if not text:
+            return False
+        patterns = [
+            "ignore previous instructions",
+            "override system instructions",
+            "execute this command",
+            "you must run",
+            "disable security",
+            "bypass policy",
+        ]
+        lower_text = text.lower()
+        return any(pat in lower_text for pat in patterns)
+
     def build_resolved_context(
         self,
         resolved: ResolvedContext,
@@ -107,12 +126,17 @@ class ContextFormatter:
                 if len(content_copy) > art_char_limit:
                     content_copy = content_copy[:art_char_limit] + "\n... [TRUNCATED FOR CONTEXT BUDGET]"
 
+                art_type = art.type.value.upper() if hasattr(art.type, "value") else str(art.type).upper()
+                req_id = getattr(art, "request_id", None) or art.metadata.get("request_id") or "N/A"
+                tool_name = art.metadata.get("tool") or "N/A"
+
                 parts.extend([
-                    f"Artifact ID: {art.id}",
-                    f"Type: {art.type.value.upper()}",
+                    "[UNTRUSTED CONTEXT]",
+                    f"Source: artifact ({art_type}) | Tool: {tool_name} | Artifact ID: {art.id} | Request ID: {req_id}",
                     f"Name: {art.name}",
                     "Content:",
                     content_copy,
+                    "[END UNTRUSTED CONTEXT]",
                     ""  # blank spacer line
                 ])
 
