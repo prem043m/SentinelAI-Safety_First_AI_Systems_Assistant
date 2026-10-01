@@ -200,6 +200,10 @@ class PathValidator:
             logger.warning("Path validation failed: empty path provided.")
             raise PathValidationError("No file path provided.")
 
+        if "\x00" in stripped:
+            logger.warning("Path validation failed: null byte in path '%r'.", stripped)
+            raise PathValidationError("Null bytes are not permitted in file paths.")
+
         # 2. Expand ~ then resolve to canonical absolute path.
         #    _safe_resolve() wraps resolve(strict=False) to fail closed
         #    on any unexpected OS error (null bytes, overly long paths, etc.)

@@ -1,7 +1,7 @@
 # ARCHON — Filesystem Sandbox Authority
 ## Implementation Ledger
 
-**Status**: Phase A4 Complete — FilesystemTool migrated to Archon authority  
+**Status**: Phase A5 Complete — Security hardening tests implemented  
 **Baseline test count**: 719  
 **Start date**: 2026-10-01  
 **Authoritative document**: This file tracks every phase, decision, and invariant.
@@ -155,14 +155,37 @@ Archon's components:
 | 2026-10-01 | A2 | ✅ COMPLETE | 34 new tests. Regression: 801 passed. PathValidator hardened with _safe_resolve, _normalize_drive, _is_reparse_point, _check_no_escaping_reparse_points. |
 | 2026-10-01 | A3 | ✅ COMPLETE | 21 new tests. Regression: 822 passed. ArchonAuthority thin facade in app/archon/. |
 | 2026-10-01 | A4 | ✅ COMPLETE | 17 new tests. Regression: 839 passed. FilesystemTool migrated to ArchonAuthority; create_default_roots no longer active authority. |
-| — | A5 | PENDING | |
+| 2026-10-01 | A5 | ✅ COMPLETE | 24 new tests. Regression: 863 passed. Dedicated security test suite in tests/test_archon_security.py. Null byte rejection & persistence loading validation added. |
 | — | A6 | PENDING | |
 | — | A7 | PENDING | |
 | — | A8 | PENDING | |
 
 ---
 
+## A5 Design Decisions
+
+### Decision: Dedicated security test suite in `tests/test_archon_security.py`
+
+A dedicated test suite was created to rigorously test Archon's security boundary invariants (24 new tests):
+1. **Deny-by-default invariant**: Unconfigured sandbox denies all read/list operations.
+2. **Implicit non-trust invariant**: `D:\`, project root, home, Documents, Desktop, Downloads are NOT auto-trusted.
+3. **System path blocking**: `Windows`, `System32`, `Program Files`, `AppData`, `$Recycle.Bin` cannot be added as roots.
+4. **Traversal attack defense**: `..` escaping root, deep traversal, and embedded null byte injection.
+5. **Drive case normalisation**: `c:` vs `C:` drive manipulation.
+6. **Persistence integrity**: Malformed JSON, missing keys, or tampered paths (e.g. injected `C:\Windows`) fail closed or are filtered out during load.
+7. **Boundary isolation**: Planner/LLM parameters cannot inject roots or bypass validation; `ArchonAuthority` exposes no root mutation or file I/O methods.
+
+### Decision: Security hardening refinements in core Archon modules
+
+During A5 security testing, two defensive refinements were added:
+1. **Null byte rejection**: `PathValidator.validate()` checks for `\x00` characters at step 1 before OS path resolution, raising `PathValidationError("Null bytes are not permitted in file paths.")`.
+2. **Persistence load validation**: `SandboxConfig._load()` validates each persisted path entry via `_resolve_and_validate()` during JSON deserialization, preventing tampered configuration files from loading restricted system directories like `C:\Windows`.
+
+
+---
+
 ## A4 Design Decisions
+
 
 ### Decision: FilesystemTool migrated to ArchonAuthority by default
 

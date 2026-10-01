@@ -380,8 +380,15 @@ class SandboxConfig:
                 path_str = entry.get("path", "")
                 if not path_str:
                     continue
-                resolved = Path(path_str).resolve(strict=False)
-                resolved = _normalize_drive(resolved)
+                try:
+                    resolved = self._resolve_and_validate(path_str)
+                except SandboxValidationError as exc:
+                    logger.warning(
+                        "Skipping invalid root from persistence file '%s': %s",
+                        path_str,
+                        exc,
+                    )
+                    continue
                 root = AllowedRoot(
                     path=resolved,
                     readable=bool(entry.get("readable", True)),
