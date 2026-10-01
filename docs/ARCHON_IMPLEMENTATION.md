@@ -1,7 +1,7 @@
 # ARCHON — Filesystem Sandbox Authority
 ## Implementation Ledger
 
-**Status**: Phase A1 Complete — SandboxConfig implemented  
+**Status**: Phase A2 Complete — PathValidator Windows hardening  
 **Baseline test count**: 719  
 **Start date**: 2026-10-01  
 **Authoritative document**: This file tracks every phase, decision, and invariant.
@@ -152,13 +152,66 @@ Archon's components:
 |------|-------|--------|-------|
 | 2026-10-01 | A0 | ✅ COMPLETE | Baseline: 719 tests. Prior work committed. |
 | 2026-10-01 | A1 | ✅ COMPLETE | 48 new tests. Regression: 767 passed. `create_default_roots()` preserved (legacy migration rule). |
-| — | A2 | PENDING | |
+| 2026-10-01 | A2 | ✅ COMPLETE | 34 new tests. Regression: 801 passed. PathValidator hardened with _safe_resolve, _normalize_drive, _is_reparse_point, _check_no_escaping_reparse_points. |
 | — | A3 | PENDING | |
 | — | A4 | PENDING | |
 | — | A5 | PENDING | |
 | — | A6 | PENDING | |
 | — | A7 | PENDING | |
 | — | A8 | PENDING | |
+
+---
+
+## A2 Design Decisions
+
+### Decision: Three gaps addressed — no more, no less
+
+A2 adds exactly three hardening properties to `PathValidator`:
+
+1. **Fail-closed on resolution errors** — `_safe_resolve()` wraps `resolve(strict=False)` in
+   `try/except (OSError, ValueError)` and converts any failure to `PathValidationError`.
+   This prevents unusual inputs (null bytes in paths, very long paths, OS errors) from
+   surfacing as unhandled exceptions that could terminate or confuse the request pipeline.
+
+2. **Drive letter normalisation** — `_normalize_drive()` uppercases the drive letter
+   (`c:` → `C:`) on both the `canonical` path and each `root_resolved` path before
+   calling `relative_to()`. On Windows, `resolve()` already normalises via `GetLongPathNameW`
+   but defence-in-depth handles roots constructed from user-supplied lowercase drive strings
+   at `AllowedRoot` creation time. This is a no-op on non-Windows platforms.
+
+3. **Reparse-point containment scan** — `_check_no_escaping_reparse_points()` walks
+   each existing directory component of the relative path (between root and target)
+   using `os.lstat()` to detect reparse points WITHOUT following them, then re-resolves
+   with `strict=True` to obtain the actual target, and verifies the target is within
+   the approved root. Dangling/dead reparse points (where `strict=True` resolution fails)
+   are denied because their safety cannot be confirmed.
+
+### Decision: Reparse scan stops at first non-existent component
+
+For write operations, the target file typically doesn't exist yet. The scan stops at
+the first component that `Path.exists()` returns False for — this correctly handles
+new file writes while still scanning all existing intermediate directories.
+
+### Decision: System-path blocking rule NOT broadened
+
+The A1 decision about system-path blocking in `SandboxConfig._check_not_system_path()`
+(final-component + top-2-level ancestor check) was NOT changed in A2 as directed.
+The corresponding distinction:
+- `C:\Users\x\AppData` → BLOCK (final component = AppData)
+- `C:\Users\x\AppData\Local\Temp\pytest...\workspace` → ALLOW (final component = workspace)
+
+### Decision: No changes to PolicyEngine, Planner, ToolExecutor, GUI
+
+A2 is purely a `PathValidator` hardening change. No other module was modified.
+
+### Files Changed in A2
+
+| File | Change |
+|------|--------|
+| `app/tools/filesystem/validator.py` | Added `_normalize_drive`, `_is_reparse_point`, `_safe_resolve` helpers; updated `validate()`, `_find_matching_root()`, added `_check_no_escaping_reparse_points()` |
+| `tests/test_archon_path_hardening.py` | NEW — 34 tests covering all A2 additions |
+| `docs/ARCHON_IMPLEMENTATION.md` | Updated status + decisions |
+
 
 ---
 

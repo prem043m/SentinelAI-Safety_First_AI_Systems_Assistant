@@ -8,7 +8,7 @@ This module is **completely independent** of the PolicyEngine.
 It validates paths and their accessibility for specific operation
 types — it does not make intent-level policy decisions.
 
-Security guarantees:
+Security guarantees (Archon A2 hardened):
 
 - Only paths under an explicitly allowed root are accepted.
 - Directory traversal via ``..`` is neutralised by canonical
@@ -17,9 +17,19 @@ Security guarantees:
   configuration.
 - Root-level permissions (readable / writable / deletable) are
   checked against the requested operation type.
+- Path resolution failures (unusual paths, OS errors) fail closed
+  rather than raising unhandled exceptions.
+- Windows drive letters are normalised to uppercase before
+  containment checks to prevent case-mismatch escapes.
+- Reparse points (symlinks, junctions, mount points) that lie
+  inside an approved root but target a location outside that root
+  are detected and denied, including dangling (dead) reparse points
+  whose targets do not exist.
 """
 
 import logging
+import os
+import stat as stat_module
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +40,83 @@ from app.tools.filesystem.config import (
 )
 
 logger = logging.getLogger("SentinelAI.PathValidator")
+
+
+# ── Module-level security helpers (A2) ───────────────────────────
+
+
+def _normalize_drive(path: Path) -> Path:
+    """Normalize a Windows drive letter to uppercase.
+
+    Ensures ``c:\\Users`` and ``C:\\Users`` produce the same path
+    for containment checks.  On non-Windows platforms this is a
+    no-op.
+
+    Args:
+        path: A resolved, absolute path.
+
+    Returns:
+        The same path with an uppercased drive letter.
+    """
+    path_str = str(path)
+    if len(path_str) >= 2 and path_str[1] == ":":
+        return Path(path_str[0].upper() + path_str[1:])
+    return path
+
+
+def _is_reparse_point(lstat_result: os.stat_result) -> bool:
+    """Return True if *lstat_result* describes a Windows reparse point.
+
+    A reparse point is a filesystem object with an attached reparse
+    tag — this includes symlinks, junctions, and mount points.
+    On Windows, ``os.lstat()`` sets ``st_file_attributes``; on other
+    platforms, symlinks are detected via ``stat.S_ISLNK``.
+
+    Args:
+        lstat_result: The result of ``os.lstat()`` on a path.
+
+    Returns:
+        ``True`` if the path is a reparse point or symlink.
+    """
+    if hasattr(lstat_result, "st_file_attributes"):
+        # Windows-native: check FILE_ATTRIBUTE_REPARSE_POINT bit
+        return bool(
+            lstat_result.st_file_attributes
+            & stat_module.FILE_ATTRIBUTE_REPARSE_POINT
+        )
+    # POSIX fallback: check the symlink mode bit
+    return stat_module.S_ISLNK(lstat_result.st_mode)
+
+
+def _safe_resolve(path: Path, original: str) -> Path:
+    """Resolve *path* to its canonical form, failing closed on any OS error.
+
+    Wraps ``Path.resolve(strict=False)`` so that unusual inputs
+    (very long paths, paths containing null bytes, UNC paths that
+    trigger unexpected OS errors, etc.) produce a ``PathValidationError``
+    instead of an unhandled exception.
+
+    Args:
+        path: A ``Path`` object after ``expanduser()`` has been applied.
+        original: The raw input string, used only for error messages.
+
+    Returns:
+        The canonical, absolute path.
+
+    Raises:
+        PathValidationError: If OS path resolution raises any exception.
+    """
+    try:
+        return path.resolve(strict=False)
+    except (OSError, ValueError) as exc:
+        logger.warning(
+            "Path validation failed: cannot resolve '%s': %s",
+            original,
+            exc,
+        )
+        raise PathValidationError(
+            f"Cannot resolve path '{original}': {exc}"
+        ) from exc
 
 
 class PathValidationError(Exception):
@@ -113,7 +200,9 @@ class PathValidator:
             logger.warning("Path validation failed: empty path provided.")
             raise PathValidationError("No file path provided.")
 
-        # 2. Expand ~ and resolve to canonical absolute path
+        # 2. Expand ~ then resolve to canonical absolute path.
+        #    _safe_resolve() wraps resolve(strict=False) to fail closed
+        #    on any unexpected OS error (null bytes, overly long paths, etc.)
         try:
             expanded = Path(stripped).expanduser()
         except RuntimeError as exc:
@@ -126,7 +215,13 @@ class PathValidator:
                 f"Cannot expand path '{stripped}': {exc}"
             ) from exc
 
-        canonical = expanded.resolve(strict=False)
+        canonical = _safe_resolve(expanded, stripped)
+
+        # Normalise drive letter casing (Windows: c:\ == C:\).
+        # resolve() already goes through the OS but defence-in-depth
+        # ensures the comparison in _find_matching_root is never tripped
+        # by case mismatches introduced at AllowedRoot construction time.
+        canonical = _normalize_drive(canonical)
 
         # 3. Find matching allowed root
         root = self._find_matching_root(canonical)
@@ -140,7 +235,7 @@ class PathValidator:
             )
 
         # 4. Blocked pattern check (on relative path within root)
-        root_resolved = root.path.resolve(strict=False)
+        root_resolved = _normalize_drive(root.path.resolve(strict=False))
         relative = canonical.relative_to(root_resolved)
         if self._contains_blocked_pattern(relative):
             logger.warning(
@@ -151,7 +246,15 @@ class PathValidator:
                 f"Path '{stripped}' targets a restricted system directory."
             )
 
-        # 5. Root permission check for the requested operation
+        # 5. Reparse-point containment check (A2).
+        #    Walk each existing directory component of the relative path
+        #    and verify that no reparse point (symlink / junction / mount)
+        #    leads outside the approved root.
+        self._check_no_escaping_reparse_points(
+            canonical, root_resolved, stripped
+        )
+
+        # 6. Root permission check for the requested operation
         self._check_root_permission(root, operation, stripped)
 
         logger.debug(
@@ -168,21 +271,150 @@ class PathValidator:
             original=stripped,
         )
 
+
     def _contains_blocked_pattern(self, path: Path) -> bool:
         """Check if any path component matches a blocked pattern."""
         parts_lower = [part.lower() for part in path.parts]
         return any(pattern in parts_lower for pattern in self._blocked_patterns)
 
     def _find_matching_root(self, canonical: Path) -> AllowedRoot | None:
-        """Find the allowed root that contains the canonical path."""
+        """Find the allowed root that contains the canonical path.
+
+        Both the candidate canonical path and each root are normalised
+        for drive letter casing before the containment check so that
+        ``c:\\Users`` and ``C:\\Users`` are treated as equal.
+        """
         for root in self._roots:
-            root_resolved = root.path.resolve(strict=False)
+            root_resolved = _normalize_drive(root.path.resolve(strict=False))
             try:
                 canonical.relative_to(root_resolved)
                 return root
             except ValueError:
                 continue
         return None
+
+    def _check_no_escaping_reparse_points(
+        self,
+        canonical: Path,
+        root_resolved: Path,
+        original: str,
+    ) -> None:
+        """Verify no intermediate directory component is an escaping reparse point.
+
+        A reparse point (Windows symlink, junction, or mount point) inside
+        an approved root could, if it points outside that root, grant access
+        to an unauthorised location.  This check walks every existing
+        directory component between the root and the target, and for each
+        one that is a reparse point, verifies that following it stays within
+        the approved root.
+
+        Fail-closed behaviour:
+        - If ``os.lstat()`` raises on an existing path → deny.
+        - If a reparse point cannot be resolved with ``strict=True`` (dangling
+          / dead reparse point) → deny.
+        - If the resolved reparse target escapes the root → deny.
+        - If any intermediate stat call raises unexpectedly → deny.
+
+        Non-existent path components (e.g. the filename of a new file to be
+        written) are silently skipped — the scan stops at the first component
+        that does not exist.
+
+        Args:
+            canonical: The already-resolved canonical path to validate.
+            root_resolved: The canonical root path (drive-letter normalised).
+            original: Raw input string for error messages.
+        """
+        try:
+            relative = canonical.relative_to(root_resolved)
+        except ValueError:
+            # Should never happen here (already checked), but fail closed
+            raise PathValidationError(
+                f"Path '{original}' is not under any allowed directory."
+            )
+
+        # Walk each component of the relative path incrementally
+        current = root_resolved
+        for part in relative.parts:
+            current = current / part
+
+            # Stop scanning at the first non-existent component.
+            # Non-existent = a new file to be created, not yet on disk.
+            try:
+                exists = current.exists()
+            except OSError as exc:
+                logger.warning(
+                    "Path validation failed: cannot stat '%s' during "
+                    "reparse-point scan: %s",
+                    current,
+                    exc,
+                )
+                raise PathValidationError(
+                    f"Cannot determine status of path component '{current}': "
+                    f"{exc}"
+                ) from exc
+
+            if not exists:
+                break
+
+            # Check whether this component is a reparse point (symlink /
+            # junction / mount point) without following the reparse data.
+            try:
+                lstat_result = os.lstat(current)
+            except OSError as exc:
+                logger.warning(
+                    "Path validation failed: lstat failed on '%s': %s",
+                    current,
+                    exc,
+                )
+                raise PathValidationError(
+                    f"Cannot inspect path component '{current}': {exc}"
+                ) from exc
+
+            if not _is_reparse_point(lstat_result):
+                continue  # Normal directory or file — safe to proceed
+
+            # This component is a reparse point.  Resolve it with strict=True
+            # so Python follows the reparse data to its target.
+            logger.debug(
+                "Reparse point detected inside root at '%s' — verifying target.",
+                current,
+            )
+            try:
+                resolved_target = current.resolve(strict=True)
+            except (OSError, FileNotFoundError) as exc:
+                # Dangling / dead reparse point — target does not exist.
+                # Fail closed: we cannot confirm safety.
+                logger.warning(
+                    "Path validation failed: dangling reparse point at "
+                    "'%s' (target unresolvable): %s",
+                    current,
+                    exc,
+                )
+                raise PathValidationError(
+                    f"Path '{original}' passes through a dangling reparse "
+                    f"point at '{current}' whose target cannot be verified. "
+                    f"Access denied."
+                ) from exc
+
+            resolved_target = _normalize_drive(resolved_target)
+
+            # Verify the resolved target is still within the approved root.
+            try:
+                resolved_target.relative_to(root_resolved)
+            except ValueError:
+                logger.warning(
+                    "Path validation failed: reparse point at '%s' targets "
+                    "'%s' which escapes root '%s'.",
+                    current,
+                    resolved_target,
+                    root_resolved,
+                )
+                raise PathValidationError(
+                    f"Path '{original}' passes through a reparse point at "
+                    f"'{current}' that escapes the approved directory. "
+                    f"Access denied."
+                )
+
 
     def _check_root_permission(
         self,
