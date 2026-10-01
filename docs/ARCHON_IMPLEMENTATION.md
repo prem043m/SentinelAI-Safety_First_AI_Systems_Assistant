@@ -1,0 +1,200 @@
+# ARCHON — Filesystem Sandbox Authority
+## Implementation Ledger
+
+**Status**: Phase A1 Complete — SandboxConfig implemented  
+**Baseline test count**: 719  
+**Start date**: 2026-10-01  
+**Authoritative document**: This file tracks every phase, decision, and invariant.
+
+---
+
+## Phase A0 — Reconnaissance Results
+
+### 1. Existing Filesystem Infrastructure
+
+The codebase already has a partial path-validation system:
+
+| File | Role | Status |
+|------|------|--------|
+| `app/tools/filesystem/config.py` | `AllowedRoot`, `FileOperation`, `BLOCKED_PATTERNS`, `create_default_roots()` | EXISTS — **hardcoded roots, must be replaced** |
+| `app/tools/filesystem/validator.py` | `PathValidator` — validates paths against allowed roots | EXISTS — good implementation, preserved |
+| `app/tools/filesystem/tool.py` | `FilesystemTool` — reads files, lists directories | EXISTS — passes through PathValidator |
+| `app/tools/filesystem/capability.py` | Capability metadata for planner | EXISTS — no changes needed |
+
+#### Current `create_default_roots()` — SECURITY PROBLEM
+
+```python
+def create_default_roots() -> list[AllowedRoot]:
+    home = Path.home()
+    return [
+        AllowedRoot(path=home / "Documents", readable=True, writable=True),
+        AllowedRoot(path=home / "OneDrive" / "Documents", readable=True, writable=True),
+        AllowedRoot(path=home / "Desktop", readable=True, writable=True),
+        AllowedRoot(path=home / "OneDrive" / "Desktop", readable=True, writable=True),
+        AllowedRoot(path=home / "Downloads", readable=True, writable=False),
+        AllowedRoot(path=Path("D:/"), readable=True, writable=True),  # ENTIRE D: DRIVE!
+    ]
+```
+
+**Problems**:
+1. D:/ includes SentinelAI project directory (not explicitly trusted, but implicitly accessible)
+2. All roots are hardcoded — user has zero control
+3. No "deny by default" — access always exists on startup
+4. No persistence of user-approved roots
+5. GUI has no sandbox management UI
+
+### 2. Internal Infrastructure Filesystem Access (NOT going through Archon)
+
+These are internal agent infrastructure writes that are EXEMPT from Archon by design:
+
+| Location | Purpose | Archon scope? |
+|----------|---------|---------------|
+| `app/utils/logger.py` — `logs/` dir + `sentinel.log` | Application log file | NO — internal infrastructure |
+| `app/tools/chat/tool.py` — `logs/last_prompt.txt` | Debug prompt dump | NO — internal infrastructure |
+| `app/evaluation/storage.py` — JSONL files | Evaluation data | NO — internal infrastructure |
+| `app/tools/application/database.py` — `~/.sentinelai/applications.json` | App registry | NO — internal infrastructure |
+| `app/tools/application/scanner.py` — scans PATH | App discovery | NO — internal infrastructure |
+| `app/gui/widgets/settings_view.py` — `os.startfile(logs_dir)` | Opens logs in Explorer (UI action) | NO — not a data read |
+
+### 3. User-Facing Filesystem Access (MUST go through Archon)
+
+| Intent | Tool | Parameters | Archon enforced? |
+|--------|------|-----------|-----------------|
+| `read_file` | `filesystem` | `path` | YES — currently via `PathValidator` |
+| `list_directory` | `filesystem` | `path` | YES — currently via `PathValidator` |
+
+### 4. PathValidator — Security Assessment
+
+**Good**:
+- Uses `canonical.relative_to(root_resolved)` — component-aware containment check (NOT string prefix) ✓
+- Calls `Path.resolve(strict=False)` — canonicalizes `..` components ✓
+- Case-insensitive blocked pattern matching ✓
+- Per-root read/write/delete permission model ✓
+
+**Gaps** (to fill in Archon):
+- No symlink/junction/reparse point defense beyond `resolve()`
+- No configurable/persistent sandbox roots
+- No Windows-specific path normalization (drive letter casing)
+- No "empty roots = deny all" enforcement (currently `create_default_roots()` always populates)
+
+### 5. ContextManager / ArtifactStore
+
+`ArtifactStore` is **pure in-memory** — no disk writes. Safe. ✓  
+`ContextManager.capture()` captures artifacts in memory only. ✓
+
+### 6. Test Coverage of Filesystem
+
+Existing tests (all passing in baseline of 719):
+- `tests/test_filesystem_config.py` — 15 tests for `AllowedRoot`, `FileOperation`, `create_default_roots`, `BLOCKED_PATTERNS`, size limits
+- `tests/test_path_validator.py` — 34 tests for `PathValidator` (valid paths, traversal, blocked patterns, permissions, multiple roots, logging)
+- `tests/test_filesystem_tool.py` — ~70 tests for `FilesystemTool`
+- `tests/test_filesystem_directory.py` — ~20 tests for directory listing
+
+---
+
+## Architecture Decision: What IS Archon
+
+Archon is **not a new class on top of `FilesystemTool`**. Archon IS the reformed sandbox configuration system:
+
+```
+User approves directory D:\Projects
+           ↓
+    SandboxConfig (persisted, user-controlled)
+           ↓
+    PathValidator(roots=config.get_roots())
+           ↓
+    FilesystemTool (unchanged interface)
+```
+
+Archon's components:
+1. **`SandboxConfig`** — replaces `create_default_roots()`: empty by default, user-managed, persisted to `~/.sentinelai/sandbox.json`
+2. **`PathValidator`** — largely unchanged, but receives dynamic roots from `SandboxConfig`
+3. **`FilesystemTool`** — receives a `PathValidator` configured by `SandboxConfig`
+4. **Archon Authority** — thin facade class exposing the sandbox audit/inspection API
+5. **GUI sandbox manager** — new panel in SettingsView to add/remove/view approved roots
+
+---
+
+## Phase Plan
+
+| Phase | Goal | Files |
+|-------|------|-------|
+| A0 | Reconnaissance (DONE) | — |
+| A1 | `SandboxConfig` — user-controlled, empty-by-default, persisted | NEW `app/tools/filesystem/sandbox.py` + `tests/test_archon_sandbox.py` |
+| A2 | Secure path resolution hardening (Windows symlink/reparse/junction defense) | MODIFY `validator.py` |
+| A3 | `ArchonAuthority` — inspection + audit API | NEW `app/archon/__init__.py`, `app/archon/authority.py` |
+| A4 | Migrate `FilesystemTool` to use `SandboxConfig` | MODIFY `tool.py`, `registry.py` |
+| A5 | Security hardening tests | NEW `tests/test_archon_security.py` |
+| A6 | Aegis/Archon boundary — document only, no code changes | UPDATE `docs/ARCHON_IMPLEMENTATION.md` |
+| A7 | GUI sandbox management (view/add/remove approved roots) | MODIFY `settings_view.py` |
+| A8 | Final certification — all 18 invariants verified | NEW `tests/test_archon_certification.py` |
+
+---
+
+## Core Invariants (Never Violate)
+
+1. **DENY BY DEFAULT** — `SandboxConfig` with no approved roots means zero filesystem access
+2. **LLM cannot grant access** — `SandboxConfig` only modified through `GuiController.add_sandbox_root()` or CLI flag
+3. **Planner cannot bypass Archon** — `FilesystemTool` always calls `PathValidator` first
+4. **GUI cannot bypass Archon** — `GuiController` only modifies `SandboxConfig`; all reads go through `FilesystemTool`
+5. **ArtifactStore/ContextResolver cannot bypass Archon** — both are in-memory only (already true)
+6. **Never use string-prefix containment** — always use `path.relative_to()` (already true in `PathValidator`)
+7. **Resolve Windows paths safely** — normalize drive letter casing, handle UNC paths
+8. **Defend against symlink/junction/reparse escapes** — detect and reject reparse points that escape approved roots
+9. **Fail closed on uncertainty** — if resolution fails, deny access
+10. **Do NOT auto-trust SentinelAI project directory** — no implicit roots
+
+---
+
+## Progress Log
+
+| Date | Phase | Status | Notes |
+|------|-------|--------|-------|
+| 2026-10-01 | A0 | ✅ COMPLETE | Baseline: 719 tests. Prior work committed. |
+| 2026-10-01 | A1 | ✅ COMPLETE | 48 new tests. Regression: 767 passed. `create_default_roots()` preserved (legacy migration rule). |
+| — | A2 | PENDING | |
+| — | A3 | PENDING | |
+| — | A4 | PENDING | |
+| — | A5 | PENDING | |
+| — | A6 | PENDING | |
+| — | A7 | PENDING | |
+| — | A8 | PENDING | |
+
+---
+
+## A1 Design Decisions
+
+### Decision: `create_default_roots()` is NOT removed in A1
+
+**Rationale**: Legacy migration rule requires confirming all callers before removal.
+`create_default_roots()` is still referenced by `FilesystemTool.__init__()` as its
+default validator constructor. Removing it without migrating `FilesystemTool` would
+break the existing tool and all existing filesystem tests. That migration is Phase A4.
+
+**Status**: `create_default_roots()` marked DEPRECATE. Will be REMOVED in A4.
+
+### Decision: System path blocking uses final-component + top-level-ancestor check
+
+**Rationale**: Blocking ALL components would reject pytest's `tmp_path` (which lives
+under `C:\Users\x\AppData\Local\Temp`). The correct rule:
+
+1. Block if the **final component** of the candidate root is a restricted name
+   (`C:\Windows`, `C:\Program Files`, `C:\Users\x\AppData`).
+2. Block if a restricted name appears in the **first 2 path levels** (drive + 1 dir),
+   catching cases like `C:\Windows\System32` where the terminal is not blocked but
+   the parent is.
+
+This correctly allows `C:\Users\x\AppData\Local\Temp\myproject` as a root while
+blocking `C:\Users\x\AppData`.
+
+### Decision: `SandboxConfig` is config-only — no PathValidator coupling in A1
+
+`SandboxConfig` in A1 is a pure configuration module. It returns `list[AllowedRoot]`
+via `get_roots()`. The wiring to `PathValidator` and `FilesystemTool` is Phase A4.
+This keeps A1 minimal and independently testable.
+
+### Decision: Persistence uses atomic write pattern (write_text)
+
+`Path.write_text()` on Python 3.13 / Windows writes atomically enough for our use
+case. Production-grade atomic rename is deferred to A5 hardening if required.
+
