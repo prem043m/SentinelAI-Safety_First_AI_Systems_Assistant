@@ -1,7 +1,7 @@
 # ARCHON — Filesystem Sandbox Authority
 ## Implementation Ledger
 
-**Status**: Phase A2 Complete — PathValidator Windows hardening  
+**Status**: Phase A3 Complete — ArchonAuthority facade implemented  
 **Baseline test count**: 719  
 **Start date**: 2026-10-01  
 **Authoritative document**: This file tracks every phase, decision, and invariant.
@@ -153,12 +153,50 @@ Archon's components:
 | 2026-10-01 | A0 | ✅ COMPLETE | Baseline: 719 tests. Prior work committed. |
 | 2026-10-01 | A1 | ✅ COMPLETE | 48 new tests. Regression: 767 passed. `create_default_roots()` preserved (legacy migration rule). |
 | 2026-10-01 | A2 | ✅ COMPLETE | 34 new tests. Regression: 801 passed. PathValidator hardened with _safe_resolve, _normalize_drive, _is_reparse_point, _check_no_escaping_reparse_points. |
-| — | A3 | PENDING | |
+| 2026-10-01 | A3 | ✅ COMPLETE | 21 new tests. Regression: 822 passed. ArchonAuthority thin facade in app/archon/. |
 | — | A4 | PENDING | |
 | — | A5 | PENDING | |
 | — | A6 | PENDING | |
 | — | A7 | PENDING | |
 | — | A8 | PENDING | |
+
+---
+
+## A3 Design Decisions
+
+### Decision: ArchonAuthority is a pure facade — zero logic duplication
+
+`ArchonAuthority` delegates:
+- Sandbox configuration and approved root storage to `SandboxConfig`.
+- Path resolution, component-aware containment, drive normalization, system path blocking, and reparse-point inspection to `PathValidator`.
+
+It does not duplicate any containment, resolution, or permission logic.
+
+### Decision: Zero filesystem I/O operations in ArchonAuthority
+
+`ArchonAuthority` does NOT read, write, delete, or list directory contents. It does NOT invoke subprocesses or shell commands. It is strictly an inspection and authorization authority facade. Actual file operations remain exclusively in `FilesystemTool` (to be migrated in A4).
+
+### Decision: Zero root-mutation API on ArchonAuthority
+
+`ArchonAuthority` does not expose `add_root()`, `remove_root()`, or `clear()`. The LLM and Planner have zero mechanisms to mutate approved filesystem roots. Root management is strictly user-controlled via `SandboxConfig`.
+
+### Decision: Structured inspection and non-raising authorization check
+
+`ArchonAuthority` exposes:
+- `is_configured() -> bool`: True if at least one approved root is configured.
+- `is_empty() -> bool`: True if no roots are approved (deny-all state).
+- `get_roots() -> list[AllowedRoot]`: Returns a safe list of approved roots.
+- `list_roots() -> list[dict]`: Serializable summary for GUI/auditing.
+- `inspect() -> dict`: Comprehensive audit snapshot without exposing sensitive internal state.
+- `validate_path(path, operation) -> ValidatedPath`: Raises `PathValidationError` if denied.
+- `check_authorization(path, operation) -> ArchonAuthorizationResult`: Returns structured result with `allowed`, `reason`, `canonical_path`, `root`, and `operation` without raising.
+
+### Explicit Non-Scope Confirmations for A3:
+- A3 does NOT migrate `FilesystemTool`.
+- A3 does NOT remove `create_default_roots()`.
+- A3 does NOT add GUI management.
+- A3 does NOT implement A5 certification.
+
 
 ---
 
