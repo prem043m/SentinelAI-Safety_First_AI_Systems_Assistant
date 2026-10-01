@@ -1,7 +1,7 @@
 # ARCHON — Filesystem Sandbox Authority
 ## Implementation Ledger
 
-**Status**: Phase A3 Complete — ArchonAuthority facade implemented  
+**Status**: Phase A4 Complete — FilesystemTool migrated to Archon authority  
 **Baseline test count**: 719  
 **Start date**: 2026-10-01  
 **Authoritative document**: This file tracks every phase, decision, and invariant.
@@ -154,11 +154,43 @@ Archon's components:
 | 2026-10-01 | A1 | ✅ COMPLETE | 48 new tests. Regression: 767 passed. `create_default_roots()` preserved (legacy migration rule). |
 | 2026-10-01 | A2 | ✅ COMPLETE | 34 new tests. Regression: 801 passed. PathValidator hardened with _safe_resolve, _normalize_drive, _is_reparse_point, _check_no_escaping_reparse_points. |
 | 2026-10-01 | A3 | ✅ COMPLETE | 21 new tests. Regression: 822 passed. ArchonAuthority thin facade in app/archon/. |
-| — | A4 | PENDING | |
+| 2026-10-01 | A4 | ✅ COMPLETE | 17 new tests. Regression: 839 passed. FilesystemTool migrated to ArchonAuthority; create_default_roots no longer active authority. |
 | — | A5 | PENDING | |
 | — | A6 | PENDING | |
 | — | A7 | PENDING | |
 | — | A8 | PENDING | |
+
+---
+
+## A4 Design Decisions
+
+### Decision: FilesystemTool migrated to ArchonAuthority by default
+
+`FilesystemTool` now accepts `authority: ArchonAuthority | None = None` and defaults to constructing `ArchonAuthority()` (which binds to the persistent `SandboxConfig`).
+- An empty sandbox results in immediate denial for all read and directory listing requests.
+- No default roots (`D:\`, `~/Documents`, etc.) are auto-approved.
+- All requests pass through `PathValidator` via `ArchonAuthority.validate_path()`.
+
+### Decision: create_default_roots() is no longer the active authority
+
+`create_default_roots()` is preserved in `app/tools/filesystem/config.py` for legacy compatibility, but it is **no longer imported or called** by `FilesystemTool` or `create_default_registry`.
+- The only remaining calls are in `tests/test_filesystem_config.py` (unit testing the legacy helper function itself).
+- Zero production code relies on `create_default_roots()`.
+
+### Decision: Backwards compatibility preserved
+
+`FilesystemTool(validator=...)` continues to be supported for existing tests and callers:
+- If a `PathValidator` is provided explicitly (positionally or as a keyword argument), `FilesystemTool` directly validates via that validator.
+- If omitted, `FilesystemTool` uses `ArchonAuthority`.
+
+### Decision: Circular import prevention
+
+`app/tools/filesystem/tool.py` uses `TYPE_CHECKING` for type annotations and imports `ArchonAuthority` inside `__init__` only when default instantiation is required. This cleanly eliminates the circular import cycle between `app.tools.filesystem` and `app.archon.authority`.
+
+### Decision: create_default_registry optional injection
+
+`create_default_registry` in `app/tools/registry.py` now accepts an optional `authority: ArchonAuthority | None = None` parameter and wires it to `FilesystemTool(authority=authority)`. Existing callers without the parameter continue to work with default settings.
+
 
 ---
 

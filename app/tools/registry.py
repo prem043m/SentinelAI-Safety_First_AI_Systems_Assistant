@@ -17,14 +17,20 @@ from app.tools.application.tool import ApplicationTool
 from app.tools.base import Tool
 from app.tools.browser.tool import BrowserTool
 from app.tools.chat.tool import ChatTool
+from typing import TYPE_CHECKING
+
 from app.tools.clipboard.tool import ClipboardTool
 from app.tools.filesystem.tool import FilesystemTool
 from app.tools.terminal.tool import TerminalTool
+
+if TYPE_CHECKING:
+    from app.archon.authority import ArchonAuthority
 
 
 def create_default_registry(
     llm: LLMService | None = None,
     context_manager: ContextManager | None = None,
+    authority: ArchonAuthority | None = None,
 ) -> dict[str, Tool]:
     """Create and return the default tool registry.
 
@@ -37,6 +43,8 @@ def create_default_registry(
         context_manager: Optional :class:`ContextManager` for
             ``ChatTool`` to build conversation-aware prompts.
             Defaults to a new :class:`ContextManager`.
+        authority: Optional :class:`ArchonAuthority` instance for
+            ``FilesystemTool``. Defaults to a new :class:`ArchonAuthority`.
     """
     database = ApplicationDatabase(file_path=default_database_path(), seed=bootstrap_applications())
     scanner = ApplicationScanner()
@@ -50,7 +58,7 @@ def create_default_registry(
 
     return {
         "application": ApplicationTool(registry=app_registry),
-        "filesystem": FilesystemTool(),
+        "filesystem": FilesystemTool(authority=authority),
         "browser": BrowserTool(),
         "clipboard": ClipboardTool(),
         "terminal": TerminalTool(),

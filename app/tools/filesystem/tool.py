@@ -12,21 +12,27 @@ Security invariants:
 - Every operation (success or failure) is logged.
 """
 
+from __future__ import annotations
+
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from app.models.plan import Plan
 from app.tools.base import Tool
 from app.tools.filesystem.config import (
     MAX_READ_SIZE_BYTES,
     FileOperation,
-    create_default_roots,
 )
 from app.tools.filesystem.validator import (
     PathValidationError,
     PathValidator,
+    ValidatedPath,
 )
 from app.tools.result import ExecutionResult
+
+if TYPE_CHECKING:
+    from app.archon.authority import ArchonAuthority
 
 logger = logging.getLogger("SentinelAI.FilesystemTool")
 
@@ -34,20 +40,62 @@ logger = logging.getLogger("SentinelAI.FilesystemTool")
 class FilesystemTool(Tool):
     """Reads UTF-8 text files safely.
 
-    The tool validates the requested path against the security
-    configuration, enforces size limits, rejects binary files,
-    and returns the file content in ``ExecutionResult.data``.
+    The tool validates the requested path against the Archon filesystem
+    authority (or an explicitly provided PathValidator), enforces size
+    limits, rejects binary files, and returns the file content in
+    ``ExecutionResult.data``.
 
     Args:
-        validator: An optional ``PathValidator`` instance.  When
-                   ``None``, a default validator is constructed from
-                   ``create_default_roots()``.
+        authority: An optional :class:`ArchonAuthority` instance.
+                   When provided (or by default if validator is None),
+                   all path validation is resolved against the current
+                   user-approved sandbox roots in SandboxConfig.
+        validator: An optional legacy :class:`PathValidator` instance,
+                   preserved for backwards compatibility with existing tests.
     """
 
-    def __init__(self, validator: PathValidator | None = None) -> None:
-        if validator is None:
-            validator = PathValidator(roots=create_default_roots())
-        self._validator = validator
+    def __init__(
+        self,
+        authority: ArchonAuthority | None = None,
+        validator: PathValidator | None = None,
+    ) -> None:
+        # Backwards compatibility: allow PathValidator as first positional argument
+        if isinstance(authority, PathValidator):
+            validator = authority
+            authority = None
+
+        if validator is not None:
+            self._validator: PathValidator | None = validator
+            self._authority: ArchonAuthority | None = authority
+        else:
+            self._validator = None
+            if authority is None:
+                from app.archon.authority import ArchonAuthority
+
+                self._authority = ArchonAuthority()
+            else:
+                self._authority = authority
+
+    @property
+    def authority(self) -> ArchonAuthority | None:
+        """The active ArchonAuthority instance, if configured."""
+        return self._authority
+
+    @property
+    def validator(self) -> PathValidator | None:
+        """The active PathValidator instance, if configured directly."""
+        return self._validator
+
+    def _validate_path(
+        self,
+        raw_path: str,
+        operation: FileOperation,
+    ) -> ValidatedPath:
+        """Validate raw path against active validator or Archon authority."""
+        if self._validator is not None:
+            return self._validator.validate(raw_path, operation)
+        assert self._authority is not None
+        return self._authority.validate_path(raw_path, operation)
 
     def execute(self, plan: Plan) -> ExecutionResult:
         """Execute a filesystem request.
@@ -62,7 +110,7 @@ class FilesystemTool(Tool):
 
         # ── 1. Path validation ────────────────────────────────────
         try:
-            validated = self._validator.validate(
+            validated = self._validate_path(
                 raw_path, FileOperation.READ,
             )
         except PathValidationError as exc:
