@@ -42,10 +42,12 @@ class ChatTool(Tool):
         llm: LLMService,
         context_manager: ContextManager,
         streaming_callback: Callable[[str], None] | None = None,
+        cancel_checker: Callable[[], bool] | None = None,
     ) -> None:
         self._llm = llm
         self._context_manager = context_manager
         self._streaming_callback = streaming_callback
+        self._cancel_checker = cancel_checker
 
     def execute(self, plan: Plan) -> ExecutionResult:
         """Build a contextual chat prompt and return the LLM's response.
@@ -157,13 +159,20 @@ class ChatTool(Tool):
                 logger.warning("Failed to save debug prompt file: %s", e)
 
             logger.info("Sending chat prompt to LLM...")
+            was_cancelled = False
             with timer_scope("LLMRequest"):
                 if self._streaming_callback is not None:
                     chunks: list[str] = []
                     for token in self._llm.generate_stream(chat_prompt):
+                        if self._cancel_checker and self._cancel_checker():
+                            logger.info("LLM streaming cancelled by user request.")
+                            was_cancelled = True
+                            break
                         self._streaming_callback(token)
                         chunks.append(token)
                     response = "".join(chunks)
+                    if was_cancelled:
+                        response += "\n\n[Generation stopped by user]"
                 else:
                     response = self._llm.generate(chat_prompt)
 
@@ -187,6 +196,6 @@ class ChatTool(Tool):
         return ExecutionResult(
             success=True,
             message=response,
-            data={"type": "chat"},
+            data={"type": "chat", "cancelled": was_cancelled} if was_cancelled else {"type": "chat"},
         )
 

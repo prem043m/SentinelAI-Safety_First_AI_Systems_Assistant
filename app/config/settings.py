@@ -17,6 +17,9 @@ MAX_TOTAL_CONTEXT_CHARACTERS = 10000
 TERMINAL_COMMAND_TIMEOUT_SECONDS = 5
 TERMINAL_MAX_OUTPUT_CHARACTERS = 5000
 
+# Workflow limits
+MAX_WORKFLOW_STEPS = 5
+
 # Model Context Profiles (Model-Agnostic Configuration)
 MODEL_CONTEXT_PROFILES: dict[str, dict[str, Any]] = {
     "llama3.2:1b": {

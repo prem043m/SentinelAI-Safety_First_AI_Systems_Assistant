@@ -19,12 +19,13 @@ from app.core.history import ExecutionHistory, ExecutionRecord
 from app.core.logger import RequestLogger
 from app.core.request_context import generate_request_id, request_id_scope
 from app.core.timing import clear_timings, get_timings, record_timing, timer_scope, get_metadata, record_metadata
-from app.models.plan import PlanOutcome
+from app.models.plan import Plan, PlanOutcome
 from app.planner.planner import Planner
 from app.policy.engine import PolicyEngine
 from app.policy.version import POLICY_VERSION
 from app.tools.executor import ToolExecutor
 from app.tools.registry import create_default_registry
+from app.workflows.workflow_executor import WorkflowExecutor
 
 logger = RequestLogger("SentinelAI.AssistantController")
 
@@ -62,6 +63,17 @@ class AssistantController:
             )
         )
         self.history = history or ExecutionHistory()
+        self._cancellation_requested = False
+        self.workflow_executor = WorkflowExecutor(
+            policy_engine=self.policy,
+            tool_executor=self.executor,
+            context_manager=self.context_manager,
+            cancel_checker=self.is_cancellation_requested,
+        )
+        if hasattr(self.executor, "_registry"):
+            chat_tool = self.executor._registry.get("llm")
+            if chat_tool and hasattr(chat_tool, "_cancel_checker"):
+                chat_tool._cancel_checker = self.is_cancellation_requested
         self._was_last_request_streamed = False
 
 
@@ -83,25 +95,8 @@ class AssistantController:
         Returns:
             The response string to display to the user.
         """
-    def process_message(self, message: str) -> str:
-        """Process a user message through the full pipeline.
-
-        Pipeline stages:
-        1. Start request timing and generate request correlation ID.
-        2. Record user input in context.
-        3. Create a plan via the planner.
-        4. Evaluate the plan against security policies.
-        5. Execute the plan via the appropriate tool.
-        6. Record tool results and assistant response in context.
-        7. Save execution record to history database and log timing metrics.
-
-        Args:
-            message: The raw text entered by the user.
-
-        Returns:
-            The response string to display to the user.
-        """
         clear_timings()
+        self.reset_cancellation()
         self._was_last_request_streamed = False
         request_id = generate_request_id()
 
@@ -143,6 +138,30 @@ class AssistantController:
                         # Add message to context manager history
                         with timer_scope("context_entry"):
                             self.context_manager.add_user_message(message)
+
+                        # Check if this is a workflow resumption
+                        steps = getattr(plan, "steps", None)
+                        is_workflow = bool(
+                            steps and (len(steps) > 1 or getattr(steps[0], "metadata", {}).get("is_workflow"))
+                            or getattr(plan, "plan_id", "").startswith("wf-")
+                        )
+
+                        if is_workflow:
+                            logger.info("Resuming workflow via WorkflowExecutor. plan_id=%s", getattr(plan, "plan_id", ""))
+                            with timer_scope("tool_execution"):
+                                wf_result = self.workflow_executor.resume(plan)
+
+                            response = self._handle_workflow_result(
+                                wf_result=wf_result,
+                                original_plan=plan,
+                                request_id=request_id,
+                            )
+                            outcome = wf_result.status
+
+                            with timer_scope("context_entry"):
+                                self.context_manager.add_assistant_message(response)
+
+                            return response
                     elif normalized in ("no", "n", "cancel", "cancel it", "stop", "don't"):
                         # Clear pending confirmation
                         self.context_manager.pending_confirmation = None
@@ -178,6 +197,36 @@ class AssistantController:
                         )
                         with timer_scope("context_entry"):
                             self.context_manager.add_assistant_message(response)
+                        return response
+
+                    # Check for multi-step workflow
+                    steps = getattr(plan, "steps", None)
+                    is_workflow = bool(steps and (len(steps) > 1 or getattr(steps[0], "metadata", {}).get("is_workflow")))
+                    if is_workflow:
+                        logger.info("Multi-step plan detected (%d steps). Routing to WorkflowExecutor.", len(steps))
+                        outcome = "WORKFLOW"
+                        for s in steps:
+                            s.metadata["is_workflow"] = True
+
+                        with timer_scope("tool_execution"):
+                            wf_result = self.workflow_executor.execute(plan)
+
+                        response = self._handle_workflow_result(
+                            wf_result=wf_result,
+                            original_plan=plan,
+                            request_id=request_id,
+                        )
+                        outcome = wf_result.status
+
+                        if pending is not None and unrelated_request:
+                            response += (
+                                f"\n\nConfirmation still pending for:\n{pending.plan.intent}\n\n"
+                                f"Reply \"yes\" to execute it or \"no\" to cancel."
+                            )
+
+                        with timer_scope("context_entry"):
+                            self.context_manager.add_assistant_message(response)
+
                         return response
 
                     # 4. Policy Evaluation
@@ -402,4 +451,75 @@ class AssistantController:
     def was_last_request_streamed(self) -> bool:
         """Return True if the last processed request actually streamed tokens."""
         return self._was_last_request_streamed
+
+    def request_cancellation(self) -> None:
+        """Signal cooperative cancellation for active streaming or workflow execution."""
+        self._cancellation_requested = True
+        logger.info("Cancellation requested via controller.")
+
+    def reset_cancellation(self) -> None:
+        """Reset cancellation request state."""
+        self._cancellation_requested = False
+
+    def is_cancellation_requested(self) -> bool:
+        """Return True if cancellation has been requested."""
+        return getattr(self, "_cancellation_requested", False)
+
+    def _handle_workflow_result(
+        self,
+        wf_result: Any,
+        original_plan: Plan,
+        request_id: str,
+    ) -> str:
+        """Process a WorkflowResult and persist confirmation state if needed.
+
+        AssistantController owns confirmation state. When WorkflowExecutor reports
+        WAITING_CONFIRMATION, this method creates and stores a PendingConfirmation
+        holding a resumption Plan where steps[0] is the exact pending step.
+        """
+        if wf_result.status == "WAITING_CONFIRMATION":
+            pending_step = wf_result.pending_step
+            remaining_steps = wf_result.remaining_steps
+
+            if pending_step is None or not remaining_steps:
+                logger.error("WorkflowExecutor returned WAITING_CONFIRMATION but steps are missing.")
+                return "Workflow error: confirmation state is inconsistent."
+
+            step_decision = wf_result.step_results[-1].policy_decision if wf_result.step_results else None
+            risk = step_decision.risk.value if step_decision and hasattr(step_decision, "risk") else "MEDIUM"
+
+            for s in remaining_steps:
+                s.metadata["is_workflow"] = True
+
+            resumption_plan = Plan(steps=remaining_steps, plan_id=original_plan.plan_id)
+            resumption_plan.outcome = original_plan.outcome
+
+            response = (
+                f"Confirmation required.\n\n"
+                f"Workflow step: {pending_step.intent}\n\n"
+                f"Risk: {risk}\n\n"
+                f"Continue? [yes/no]"
+            )
+
+            self.context_manager.pending_confirmation = PendingConfirmation(
+                plan=resumption_plan,
+                request_id=request_id,
+                risk_level=risk,
+                message=response,
+                timestamp=time.time(),
+            )
+            logger.info("Workflow paused for confirmation. step='%s', remaining=%d", pending_step.id, len(remaining_steps))
+            return response
+
+        # Format summary of step results
+        step_summaries = []
+        for sr in wf_result.step_results:
+            if sr.tool_result and sr.tool_result.message:
+                step_summaries.append(sr.tool_result.message)
+            elif sr.reason:
+                step_summaries.append(f"Step '{sr.step_id}' ({sr.status.value}): {sr.reason}")
+
+        if step_summaries:
+            return "\n\n".join(step_summaries)
+        return wf_result.message or "Workflow completed."
 

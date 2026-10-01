@@ -72,13 +72,14 @@ class CommandPolicy:
             return "systeminfo", []
         elif intent == "where":
             target = parameters.get("executable")
-            if not target:
+            if not target or not isinstance(target, str):
                 raise ValueError("Missing 'executable' parameter for where command")
+            canonical_target = target.strip().lower()
             # Strict parameter allowlist: only 'python' or 'git' allowed
-            if target not in ("python", "git"):
+            if canonical_target not in ("python", "git"):
                 raise ValueError(
                     f"Target executable '{target}' is not allowlisted for location searches"
                 )
-            return "where", [target]
+            return "where", [canonical_target]
 
         raise ValueError(f"Unhandled terminal operation: '{intent}'")

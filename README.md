@@ -26,9 +26,34 @@ engine evaluates the requested intent before the executor routes it to a tool.
 Tools independently validate their inputs, providing a second security
 boundary.
 
-## Current runtime behavior
+## Launching SentinelAI
 
-The command-line entry point is `app/launcher/main.py` and is started with:
+### 1. Sentinel Command Center (Desktop GUI)
+The primary user-facing interface is the native PySide6 desktop Command Center:
+
+```powershell
+python -m app.gui.main
+```
+
+Features:
+- Real-time Sentinel Status: Local status, Ollama connection, Policy Engine active, Tool readiness, Workflow state.
+- Dynamic Execution Control: Real cooperative STOP for streaming LLM responses and multi-step workflows.
+- Collapsible Execution Trace & "Explain What Happened": Instant latency breakdown (Planning, Policy, Tool, LLM) and intent/risk transparency.
+- Native Confirmation Lifecycle: In-line security approval cards for operations requiring confirmation (e.g. clipboard write).
+- Artifact Repository: Rich artifact inspection cards with 1-click View and Copy.
+- Activity Audit Log: Chronological execution traces with correlation IDs.
+
+Keyboard shortcuts:
+- `Enter`: Send message
+- `Shift+Enter`: Newline in composer
+- `Esc`: Stop active generation/workflow
+- `Ctrl+L`: Focus composer input
+- `Ctrl+K`: Clear session
+- `Ctrl+,`: Open Settings
+- `Ctrl+Shift+A`: Open Artifacts
+
+### 2. Engineering / Debugging CLI
+The existing terminal CLI remains fully intact for direct engineering diagnostics:
 
 ```powershell
 python -m app.launcher.main
