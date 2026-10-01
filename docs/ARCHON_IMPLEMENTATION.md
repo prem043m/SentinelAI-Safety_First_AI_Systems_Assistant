@@ -1,7 +1,7 @@
 # ARCHON — Filesystem Sandbox Authority
 ## Implementation Ledger
 
-**Status**: Phase A5 Complete — Security hardening tests implemented  
+**Status**: Phase A6 Complete — Aegis/Archon boundary specification documented  
 **Baseline test count**: 719  
 **Start date**: 2026-10-01  
 **Authoritative document**: This file tracks every phase, decision, and invariant.
@@ -156,13 +156,82 @@ Archon's components:
 | 2026-10-01 | A3 | ✅ COMPLETE | 21 new tests. Regression: 822 passed. ArchonAuthority thin facade in app/archon/. |
 | 2026-10-01 | A4 | ✅ COMPLETE | 17 new tests. Regression: 839 passed. FilesystemTool migrated to ArchonAuthority; create_default_roots no longer active authority. |
 | 2026-10-01 | A5 | ✅ COMPLETE | 24 new tests. Regression: 863 passed. Dedicated security test suite in tests/test_archon_security.py. Null byte rejection & persistence loading validation added. |
-| — | A6 | PENDING | |
+| 2026-10-01 | A6 | ✅ COMPLETE | Aegis/Archon boundary specification documented (zero code changes). Regression: 863 passed. |
 | — | A7 | PENDING | |
 | — | A8 | PENDING | |
 
 ---
 
+## Phase A6 — Aegis / Archon Boundary Specification
+
+### 1. Authority Hierarchy
+
+The SentinelAI architecture enforces a strict four-layer authority hierarchy:
+
+```
+    SentinelAI
+       │
+       ▼
+    Cosmos ── Application / Desktop Authority (lifecycle, system-level orchestration)
+       │
+       ▼
+    Aegis  ── Governance / Policy / Risk / Confirmation Authority (PolicyEngine)
+       │
+       ▼
+    Archon ── Filesystem Sandbox Authority (SandboxConfig, ArchonAuthority, PathValidator)
+       │
+       ▼
+    ToolExecutor / FilesystemTool ── Execution Boundary (Pure File I/O)
+```
+
+### 2. Core Responsibility Separation
+
+| Boundary Layer | Responsible Component(s) | Primary Authority Domain | Does NOT Own |
+|---|---|---|---|
+| **Aegis** | `PolicyEngine`, Policy Rules | Intent authorization, Risk tier classification (LOW/MEDIUM/HIGH), User confirmation gating, Capability matching. | Target path canonicalization, sandbox root containment, reparse-point resolution, file I/O operations. |
+| **Archon** | `SandboxConfig`, `ArchonAuthority`, `PathValidator` | Filesystem target validation, user-approved sandbox root storage, drive normalization, system directory blocklists, Windows reparse-point defense. | Intent risk evaluation, user confirmation prompts, LLM policy rules, file I/O operations. |
+| **Execution** | `ToolExecutor`, `FilesystemTool` | Safe UTF-8 file reading, size limit enforcement, binary content detection, directory item iteration. | Policy authorization, sandbox root management, path security validation logic. |
+
+### 3. Sequential Dual-Gate Pipeline
+
+Every filesystem request follows a mandatory, non-bypassable sequential dual-gate pipeline:
+
+```
+                       User Request / Plan
+                                │
+                                ▼
+         ┌──────────────────────────────────────────────┐
+         │ Gate 1: Aegis / PolicyEngine                 │
+         │ Evaluates: Intent ("read_file"), Risk Tier,  │
+         │ User Confirmation & Policy Rules.            │
+         └──────────────────────┬───────────────────────┘
+                                │ (Passes Policy)
+                                ▼
+         ┌──────────────────────────────────────────────┐
+         │ Gate 2: Archon / ArchonAuthority             │
+         │ Evaluates: Target Path Containment in        │
+         │ SandboxConfig, Reparse Points, System Block. │
+         └──────────────────────┬───────────────────────┘
+                                │ (Passes Sandbox Validation)
+                                ▼
+         ┌──────────────────────────────────────────────┐
+         │ Execution: FilesystemTool                    │
+         │ Performs: File I/O (stat, open, read_text).  │
+         └──────────────────────────────────────────────┘
+```
+
+### 4. Non-Interference & Invariant Contracts
+
+1. **Dual-Gate Invariant (Sequential AND)**: An operation executes if and only if **BOTH** Gate 1 (Aegis) AND Gate 2 (Archon) approve. Failure at either gate immediately halts execution and returns an error `ExecutionResult`.
+2. **Aegis Cannot Bypass Archon**: Even if Aegis/PolicyEngine evaluates a request as LOW risk or explicitly confirmed by the user, Archon/PathValidator will STILL reject the request if the target path is outside approved sandbox roots or escapes via a symlink/junction.
+3. **Archon Cannot Bypass Aegis**: Even if a target path lies inside an approved `SandboxConfig` root, the operation will STILL be rejected if Aegis/PolicyEngine blocks the intent or if user confirmation is denied.
+4. **No Privilege Escalation**: Neither layer can delegate its authority to the other. Aegis never makes path-containment decisions; Archon never makes intent-policy decisions.
+5. **Zero Code Modifications**: Phase A6 establishes this formal architectural specification without altering existing code or test behavior.
+
+---
+
 ## A5 Design Decisions
+
 
 ### Decision: Dedicated security test suite in `tests/test_archon_security.py`
 
