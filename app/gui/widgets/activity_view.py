@@ -52,7 +52,7 @@ class ActivityCard(QFrame):
 
         hdr_layout.addStretch()
 
-        latency = self.record.timings.get("total", 0.0)
+        latency = (self.record.timings.get("total") or 0.0) if self.record.timings else 0.0
         lat_lbl = QLabel(f"{latency:.1f} ms")
         lat_lbl.setStyleSheet(f"color: {Theme.TEXT_MUTED}; font-size: 11px;")
         hdr_layout.addWidget(lat_lbl)
@@ -83,6 +83,7 @@ class ActivityView(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._cards: list[QWidget] = []
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -114,10 +115,10 @@ class ActivityView(QWidget):
 
     def load_activity(self, records: Sequence[ExecutionRecord]) -> None:
         """Populate activity cards from ExecutionHistory."""
-        while self.list_layout.count() > 1:
-            item = self.list_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        for card in self._cards:
+            self.list_layout.removeWidget(card)
+            card.deleteLater()
+        self._cards.clear()
 
         if not records:
             self.empty_lbl.setVisible(True)
@@ -127,4 +128,5 @@ class ActivityView(QWidget):
         # Show most recent first
         for rec in reversed(records):
             card = ActivityCard(rec, parent=self.container)
+            self._cards.append(card)
             self.list_layout.insertWidget(self.list_layout.count() - 1, card)

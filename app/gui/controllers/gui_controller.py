@@ -10,9 +10,10 @@ Enforces:
 from __future__ import annotations
 
 import logging
-from typing import Any, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Sequence
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
 from app.artifacts.models import Artifact
 from app.config.settings import MODEL_NAME
@@ -20,6 +21,10 @@ from app.controller.assistant_controller import AssistantController
 from app.core.history import ExecutionRecord
 from app.gui.state import AppState
 from app.policy.version import POLICY_VERSION
+
+if TYPE_CHECKING:
+    from app.tools.filesystem.config import AllowedRoot
+    from app.tools.filesystem.sandbox import SandboxConfig
 
 logger = logging.getLogger("SentinelAI.GuiController")
 
@@ -72,6 +77,7 @@ class GuiController(QObject):
     confirmation_requested = Signal(str, str, str)  # intent, risk, prompt_message
     status_updated = Signal(dict)
     error_occurred = Signal(str, str)
+    sandbox_updated = Signal()
 
     def __init__(self, controller: AssistantController | None = None) -> None:
         super().__init__()
@@ -128,9 +134,23 @@ class GuiController(QObject):
             logger.info("Stop ignored: not actively processing (state=%s)", self._state.value)
             return
 
-        logger.info("User clicked STOP. Requesting cooperative backend cancellation...")
+        logger.info("User clicked STOP. Requesting immediate backend cancellation...")
         self.set_state(AppState.CANCEL_REQUESTED)
         self.controller.request_cancellation()
+
+        # Immediate unblocking safety fallback: if thread takes > 400ms, force-terminate
+        QTimer.singleShot(400, self._force_stop_if_stuck)
+
+    def _force_stop_if_stuck(self) -> None:
+        """Safety timeout handler: terminate worker thread if cancellation did not finish promptly."""
+        if self._state == AppState.CANCEL_REQUESTED and self._worker is not None and self._worker.isRunning():
+            logger.warning("Worker thread did not terminate within 400ms deadline; forcing termination.")
+            try:
+                self._worker.terminate()
+                self._worker.wait(100)
+            except Exception as exc:
+                logger.debug("Error during worker force termination: %s", exc)
+            self._handle_finished("[Generation stopped by user]", None)
 
     def approve_confirmation(self) -> bool:
         """Approve a pending confirmation through the backend lifecycle."""
@@ -191,6 +211,46 @@ class GuiController(QObject):
         self.controller.context_manager.clear()
         self.controller.history.clear()
         self.set_state(AppState.IDLE)
+
+    # ── Archon Sandbox Management API (Phase A7) ───────────────────
+
+    @property
+    def sandbox_config(self) -> SandboxConfig:
+        """Access the underlying SandboxConfig authority instance."""
+        return self.controller.authority.sandbox_config
+
+    def get_sandbox_roots(self) -> list[dict[str, Any]]:
+        """Retrieve approved roots list from Archon authority."""
+        return self.controller.authority.list_roots()
+
+    def add_sandbox_root(
+        self,
+        path: str | Path,
+        readable: bool = True,
+        writable: bool = False,
+        deletable: bool = False,
+    ) -> AllowedRoot:
+        """Add an approved filesystem root to SandboxConfig."""
+        root = self.sandbox_config.add_root(
+            path=path,
+            readable=readable,
+            writable=writable,
+            deletable=deletable,
+        )
+        self.sandbox_updated.emit()
+        return root
+
+    def remove_sandbox_root(self, path: str | Path) -> bool:
+        """Remove an approved filesystem root from SandboxConfig."""
+        removed = self.sandbox_config.remove_root(path)
+        if removed:
+            self.sandbox_updated.emit()
+        return removed
+
+    def clear_sandbox_roots(self) -> None:
+        """Clear all approved roots from SandboxConfig (revert to deny-all)."""
+        self.sandbox_config.clear()
+        self.sandbox_updated.emit()
 
     # ── Signal Handlers (run on GUI thread via Qt queued connections) ─
 

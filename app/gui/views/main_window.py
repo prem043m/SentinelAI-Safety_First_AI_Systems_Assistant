@@ -103,7 +103,7 @@ class MainWindow(QMainWindow):
         self.view_stack.addWidget(self.activity_view)
 
         # View 4: Settings View
-        self.settings_view = SettingsView(self)
+        self.settings_view = SettingsView(controller=self.controller, parent=self)
         self.view_stack.addWidget(self.settings_view)
 
         body_layout.addWidget(self.view_stack, 1)
@@ -176,6 +176,7 @@ class MainWindow(QMainWindow):
         self.chat_area.clear_chat()
         self.artifact_view.load_artifacts([])
         self.activity_view.load_activity([])
+        self.workflow_view.clear_workflow()
 
     def _switch_view(self, mode: ViewMode) -> None:
         mode_indices = {
@@ -187,12 +188,23 @@ class MainWindow(QMainWindow):
         }
         idx = mode_indices.get(mode, 0)
         self.view_stack.setCurrentIndex(idx)
+        self.sidebar.set_active_view(mode)
 
         # Refresh data for active view
-        if mode == ViewMode.ARTIFACTS:
+        if mode == ViewMode.WORKFLOWS:
+            records = self.controller.get_history_records()
+            for rec in reversed(records):
+                tr = getattr(rec, "tool_result", None)
+                if tr and hasattr(tr, "data") and isinstance(tr.data, dict) and "workflow_result" in tr.data:
+                    self.workflow_view.update_workflow(tr.data["workflow_result"])
+                    break
+        elif mode == ViewMode.ARTIFACTS:
             self.artifact_view.load_artifacts(self.controller.get_artifacts())
         elif mode == ViewMode.ACTIVITY:
             self.activity_view.load_activity(self.controller.get_history_records())
+        elif mode == ViewMode.SETTINGS:
+            if hasattr(self.settings_view, "refresh_sandbox"):
+                self.settings_view.refresh_sandbox()
 
     def _on_state_changed(self, state: AppState) -> None:
         self.composer.update_state(state)
@@ -201,9 +213,10 @@ class MainWindow(QMainWindow):
         self.chat_area.finish_assistant_message(text, record)
         # Check if workflow result was produced
         wf_result = getattr(record, "tool_result", None) if record else None
-        if wf_result and hasattr(wf_result, "data") and isinstance(wf_result.data, dict) and "step_results" in wf_result.data:
-            # Update workflow view if relevant
-            pass
+        if wf_result and hasattr(wf_result, "data") and isinstance(wf_result.data, dict):
+            wf_res = wf_result.data.get("workflow_result")
+            if wf_res:
+                self.workflow_view.update_workflow(wf_res)
 
     def _on_confirmation_requested(self, intent: str, risk: str, message: str) -> None:
         self.chat_area.show_confirmation_banner(intent, risk, message)

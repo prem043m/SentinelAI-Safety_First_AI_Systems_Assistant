@@ -12,7 +12,10 @@ IDs are tracked across all execution layers.
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from app.archon.authority import ArchonAuthority
 
 from app.context.manager import ContextManager, PendingConfirmation
 from app.core.history import ExecutionHistory, ExecutionRecord
@@ -53,6 +56,7 @@ class AssistantController:
         executor: ToolExecutor | None = None,
         context_manager: ContextManager | None = None,
         history: ExecutionHistory | None = None,
+        authority: ArchonAuthority | None = None,
     ) -> None:
         self.context_manager = context_manager or ContextManager()
         self.planner = planner or Planner()
@@ -60,6 +64,7 @@ class AssistantController:
         self.executor = executor or ToolExecutor(
             create_default_registry(
                 context_manager=self.context_manager,
+                authority=authority,
             )
         )
         self.history = history or ExecutionHistory()
@@ -74,7 +79,28 @@ class AssistantController:
             chat_tool = self.executor._registry.get("llm")
             if chat_tool and hasattr(chat_tool, "_cancel_checker"):
                 chat_tool._cancel_checker = self.is_cancellation_requested
+
+        # Initialize or resolve ArchonAuthority facade
+        if authority is not None:
+            self._authority = authority
+        elif hasattr(self.executor, "_registry"):
+            fs_tool = self.executor._registry.get("filesystem")
+            self._authority = getattr(fs_tool, "authority", None)
+            if self._authority is None:
+                from app.archon.authority import ArchonAuthority
+
+                self._authority = ArchonAuthority()
+        else:
+            from app.archon.authority import ArchonAuthority
+
+            self._authority = ArchonAuthority()
+
         self._was_last_request_streamed = False
+
+    @property
+    def authority(self) -> ArchonAuthority:
+        """The authoritative ArchonAuthority facade."""
+        return self._authority
 
 
     def process_message(self, message: str) -> str:
@@ -456,6 +482,10 @@ class AssistantController:
         """Signal cooperative cancellation for active streaming or workflow execution."""
         self._cancellation_requested = True
         logger.info("Cancellation requested via controller.")
+        if hasattr(self.executor, "_registry"):
+            chat_tool = self.executor._registry.get("llm")
+            if chat_tool and hasattr(chat_tool, "abort"):
+                chat_tool.abort()
 
     def reset_cancellation(self) -> None:
         """Reset cancellation request state."""

@@ -87,6 +87,7 @@ class WorkflowView(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._cards: list[QWidget] = []
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -130,17 +131,32 @@ class WorkflowView(QWidget):
         self.scroll.setWidget(self.container)
         main_layout.addWidget(self.scroll, 1)
 
+    def clear_workflow(self) -> None:
+        """Clear all workflow step cards and show empty state."""
+        for card in self._cards:
+            self.steps_layout.removeWidget(card)
+            card.deleteLater()
+        self._cards.clear()
+        self.empty_lbl.setVisible(True)
+        self.stop_btn.setEnabled(False)
+
     def update_workflow(self, wf_result: WorkflowResult, is_running: bool = False) -> None:
         """Render workflow steps from a WorkflowResult."""
-        # Clear existing step widgets
-        while self.steps_layout.count() > 1:
-            item = self.steps_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        for card in self._cards:
+            self.steps_layout.removeWidget(card)
+            card.deleteLater()
+        self._cards.clear()
+
+        steps = getattr(wf_result, "step_results", [])
+        if not steps:
+            self.empty_lbl.setVisible(True)
+            self.stop_btn.setEnabled(False)
+            return
 
         self.empty_lbl.setVisible(False)
         self.stop_btn.setEnabled(is_running)
 
-        for step_res in wf_result.step_results:
+        for step_res in steps:
             card = WorkflowStepCard(step_res, parent=self.container)
+            self._cards.append(card)
             self.steps_layout.insertWidget(self.steps_layout.count() - 1, card)

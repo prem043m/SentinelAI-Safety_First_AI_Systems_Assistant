@@ -107,3 +107,16 @@ class Sidebar(QWidget):
             self.clear_btn.setText("🗑")
             self.collapse_btn.setText("▶")
             self._is_collapsed = True
+
+    def set_active_view(self, mode: ViewMode) -> None:
+        """Synchronize checked button with the active ViewMode."""
+        mapping = {
+            ViewMode.CHAT: self.chat_btn,
+            ViewMode.WORKFLOWS: self.workflows_btn,
+            ViewMode.ARTIFACTS: self.artifacts_btn,
+            ViewMode.ACTIVITY: self.activity_btn,
+            ViewMode.SETTINGS: self.settings_btn,
+        }
+        btn = mapping.get(mode)
+        if btn is not None:
+            btn.setChecked(True)

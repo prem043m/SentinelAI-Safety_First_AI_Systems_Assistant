@@ -109,7 +109,7 @@ class ArtifactCard(QFrame):
         layout.addWidget(name_lbl)
 
         # Content Preview (bounded snippet)
-        snippet = self.artifact.content.strip().replace("\n", " ")
+        snippet = (self.artifact.content or "").strip().replace("\n", " ")
         if len(snippet) > 120:
             snippet = snippet[:117] + "..."
         prev_lbl = QLabel(f'"{snippet}"')
@@ -146,6 +146,7 @@ class ArtifactView(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._cards: list[QWidget] = []
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -177,10 +178,10 @@ class ArtifactView(QWidget):
 
     def load_artifacts(self, artifacts: Sequence[Artifact]) -> None:
         """Populate the artifact cards from the session ArtifactStore."""
-        while self.cards_layout.count() > 1:
-            item = self.cards_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        for card in self._cards:
+            self.cards_layout.removeWidget(card)
+            card.deleteLater()
+        self._cards.clear()
 
         if not artifacts:
             self.empty_lbl.setVisible(True)
@@ -189,4 +190,5 @@ class ArtifactView(QWidget):
         self.empty_lbl.setVisible(False)
         for art in artifacts:
             card = ArtifactCard(art, parent=self.container)
+            self._cards.append(card)
             self.cards_layout.insertWidget(self.cards_layout.count() - 1, card)

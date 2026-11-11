@@ -47,8 +47,9 @@ class TraceWidget(QWidget):
 
         total_latency = 0.0
         req_id = "N/A"
-        if self.record:
-            total_latency = self.record.timings.get("total", 0.0)
+        if self.record and self.record.timings:
+            val = self.record.timings.get("total")
+            total_latency = float(val) if val is not None and isinstance(val, (int, float)) else 0.0
             req_id = self.record.request_id
 
         badge_text = f"✓ Completed · {total_latency:.1f} ms" if total_latency > 0 else "✓ Completed"
@@ -119,15 +120,20 @@ class TraceWidget(QWidget):
         trace_layout.setContentsMargins(10, 8, 10, 8)
         trace_layout.setSpacing(4)
 
-        timings = self.record.timings if self.record else {}
+        timings = self.record.timings if self.record and self.record.timings else {}
+        def _fmt_t(key: str) -> str:
+            v = timings.get(key)
+            num = float(v) if v is not None and isinstance(v, (int, float)) else 0.0
+            return f"{num:.1f}"
+
         lines = [
-            f"Planning:           {timings.get('planning', 0.0):.1f} ms",
-            f"Policy Evaluation:  {timings.get('policy_evaluation', 0.0):.1f} ms",
-            f"Tool Execution:     {timings.get('tool_execution', 0.0):.1f} ms",
-            f"Context Resolving:  {timings.get('ContextResolver', 0.0):.1f} ms",
-            f"LLM First Token:    {timings.get('llm_first_token', 0.0):.1f} ms",
-            f"LLM Total Request:  {timings.get('llm_request', 0.0):.1f} ms",
-            f"Total Latency:      {timings.get('total', 0.0):.1f} ms",
+            f"Planning:           {_fmt_t('planning')} ms",
+            f"Policy Evaluation:  {_fmt_t('policy_evaluation')} ms",
+            f"Tool Execution:     {_fmt_t('tool_execution')} ms",
+            f"Context Resolving:  {_fmt_t('ContextResolver')} ms",
+            f"LLM First Token:    {_fmt_t('llm_first_token')} ms",
+            f"LLM Total Request:  {_fmt_t('llm_request')} ms",
+            f"Total Latency:      {_fmt_t('total')} ms",
         ]
         for line in lines:
             lbl = QLabel(line)

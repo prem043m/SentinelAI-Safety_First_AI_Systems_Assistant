@@ -7,6 +7,7 @@ waiting/response headers latency, reading content data stream, and JSON parsing.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from typing import Any, Iterator
 import requests
@@ -25,6 +26,23 @@ class LLMClient(LLMService):
     Sends prompts to a local Ollama instance and returns the raw response text,
     measuring connection and streaming latencies.
     """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._active_response: requests.Response | None = None
+
+    def abort(self) -> None:
+        """Immediately abort any active in-flight HTTP request to Ollama."""
+        with self._lock:
+            if self._active_response is not None:
+                logger.info("Aborting in-flight Ollama HTTP connection immediately...")
+                try:
+                    self._active_response.close()
+                    if hasattr(self._active_response, "raw") and self._active_response.raw:
+                        self._active_response.raw.close()
+                except Exception as exc:
+                    logger.debug("Error while closing aborted response: %s", exc)
+                self._active_response = None
 
     def generate(self, prompt: str) -> str:
         """Send *prompt* to Ollama and return the response text.
@@ -57,12 +75,22 @@ class LLMClient(LLMService):
         response = requests.post(
             url, json=payload, timeout=REQUEST_TIMEOUT, stream=True
         )
-        headers_received = time.perf_counter()
-        
-        response.raise_for_status()
-        
-        content = response.content
-        stream_completed = time.perf_counter()
+        with self._lock:
+            self._active_response = response
+
+        try:
+            headers_received = time.perf_counter()
+            response.raise_for_status()
+            content = response.content
+            stream_completed = time.perf_counter()
+        finally:
+            with self._lock:
+                if self._active_response is response:
+                    self._active_response = None
+            try:
+                response.close()
+            except Exception:
+                pass
 
         data = json.loads(content)
         json_parsed = time.perf_counter()
@@ -149,32 +177,44 @@ class LLMClient(LLMService):
         load_duration_ns: int | None = None
 
         response = requests.post(url, json=payload, timeout=REQUEST_TIMEOUT, stream=True)
-        response.raise_for_status()
+        with self._lock:
+            self._active_response = response
 
-        for raw_line in response.iter_lines():
-            if not raw_line:
-                continue
+        try:
+            response.raise_for_status()
+
+            for raw_line in response.iter_lines():
+                if not raw_line:
+                    continue
+                try:
+                    chunk = json.loads(raw_line)
+                except json.JSONDecodeError:
+                    continue
+
+                token = chunk.get("response", "")
+                if token:
+                    if first_token_time is None:
+                        first_token_time = time.perf_counter()
+                        first_token_ms = (first_token_time - start) * 1000.0
+                        record_timing("llm_first_token", first_token_ms)
+                        logger.info("First token received in %.1f ms", first_token_ms)
+                    total_tokens += 1
+                    yield token
+
+                if chunk.get("done"):
+                    total_eval_duration_ns = chunk.get("eval_duration")
+                    load_duration_ns = chunk.get("load_duration")
+                    prompt_eval_count = chunk.get("prompt_eval_count")
+                    eval_count = chunk.get("eval_count")
+                    break
+        finally:
+            with self._lock:
+                if self._active_response is response:
+                    self._active_response = None
             try:
-                chunk = json.loads(raw_line)
-            except json.JSONDecodeError:
-                continue
-
-            token = chunk.get("response", "")
-            if token:
-                if first_token_time is None:
-                    first_token_time = time.perf_counter()
-                    first_token_ms = (first_token_time - start) * 1000.0
-                    record_timing("llm_first_token", first_token_ms)
-                    logger.info("First token received in %.1f ms", first_token_ms)
-                total_tokens += 1
-                yield token
-
-            if chunk.get("done"):
-                total_eval_duration_ns = chunk.get("eval_duration")
-                load_duration_ns = chunk.get("load_duration")
-                prompt_eval_count = chunk.get("prompt_eval_count")
-                eval_count = chunk.get("eval_count")
-                break
+                response.close()
+            except Exception:
+                pass
 
         total_ms = (time.perf_counter() - start) * 1000.0
         record_timing("llm_request", total_ms)
