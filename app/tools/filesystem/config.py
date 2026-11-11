@@ -121,10 +121,4 @@ def create_default_roots() -> list[AllowedRoot]:
             writable=False,
             deletable=False,
         ),
-        AllowedRoot(
-            path=Path("D:/"),
-            readable=True,
-            writable=True,
-            deletable=False,
-        ),
     ]

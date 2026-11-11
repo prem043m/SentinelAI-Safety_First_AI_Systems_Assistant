@@ -76,7 +76,13 @@ class TestCreateDefaultRoots:
 
     def test_returns_expected_roots(self):
         roots = create_default_roots()
-        assert len(roots) == 6
+        assert len(roots) == 5
+
+    def test_d_drive_not_in_default_roots(self):
+        roots = create_default_roots()
+        for root in roots:
+            assert root.path != Path("D:/")
+            assert root.path != Path("D:\\")
 
     def test_all_roots_are_allowed_root_instances(self):
         roots = create_default_roots()

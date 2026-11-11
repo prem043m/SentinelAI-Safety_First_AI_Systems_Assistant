@@ -183,8 +183,22 @@ class AssistantController:
                                 request_id=request_id,
                             )
                             outcome = wf_result.status
+                            success = (wf_result.status == "SUCCESS")
+                            from app.tools.result import ExecutionResult
+
+                            result = ExecutionResult(
+                                success=success,
+                                message=response,
+                                data={
+                                    "is_workflow": True,
+                                    "workflow_result": wf_result,
+                                    "status": wf_result.status,
+                                    "step_results": getattr(wf_result, "step_results", []),
+                                },
+                            )
 
                             with timer_scope("context_entry"):
+                                self.context_manager.add_tool_result(result, plan)
                                 self.context_manager.add_assistant_message(response)
 
                             return response
@@ -193,6 +207,7 @@ class AssistantController:
                         self.context_manager.pending_confirmation = None
                         confirmation_status = "DECLINED"
                         outcome = "CANCELLED"
+                        success = False
                         response = "Operation cancelled."
 
                         # Add user and assistant messages
@@ -207,6 +222,14 @@ class AssistantController:
 
                 # Normal pipeline flow
                 if not is_confirmed_execution and outcome != "CANCELLED":
+                    if self.is_cancellation_requested():
+                        outcome = "CANCELLED"
+                        response = "Operation cancelled."
+                        with timer_scope("context_entry"):
+                            self.context_manager.add_user_message(message)
+                            self.context_manager.add_assistant_message(response)
+                        return response
+
                     # 2. Add user message
                     with timer_scope("context_entry"):
                         self.context_manager.add_user_message(message)
@@ -217,6 +240,7 @@ class AssistantController:
 
                     if plan.outcome == PlanOutcome.UNSUPPORTED:
                         outcome = "UNSUPPORTED"
+                        success = False
                         response = (
                             f"Unsupported operation.\n"
                             f"Reason: {plan.parameters.get('reason', 'This operation is not supported.')}"
@@ -243,6 +267,18 @@ class AssistantController:
                             request_id=request_id,
                         )
                         outcome = wf_result.status
+                        from app.tools.result import ExecutionResult
+
+                        result = ExecutionResult(
+                            success=(wf_result.status == "SUCCESS"),
+                            message=response,
+                            data={
+                                "is_workflow": True,
+                                "workflow_result": wf_result,
+                                "status": wf_result.status,
+                                "step_results": getattr(wf_result, "step_results", []),
+                            },
+                        )
 
                         if pending is not None and unrelated_request:
                             response += (
@@ -251,6 +287,7 @@ class AssistantController:
                             )
 
                         with timer_scope("context_entry"):
+                            self.context_manager.add_tool_result(result, plan)
                             self.context_manager.add_assistant_message(response)
 
                         return response
@@ -261,6 +298,7 @@ class AssistantController:
 
                     if not decision.allowed:
                         outcome = "BLOCKED"
+                        success = False
                         response = (
                             f"Blocked by Policy Engine.\n"
                             f"Reason: {decision.reason}"
@@ -310,6 +348,7 @@ class AssistantController:
                         decision = self.policy.evaluate(plan)
                     if not decision.allowed:
                         outcome = "BLOCKED"
+                        success = False
                         response = (
                             f"Blocked by Policy Engine.\n"
                             f"Reason: {decision.reason}"
@@ -319,6 +358,14 @@ class AssistantController:
                         return response
                     risk_status = decision.risk.value
 
+                if self.is_cancellation_requested():
+                    outcome = "CANCELLED"
+                    success = False
+                    response = "Operation cancelled."
+                    with timer_scope("context_entry"):
+                        self.context_manager.add_assistant_message(response)
+                    return response
+
                 # 5. Tool Execution
                 with timer_scope("tool_execution"):
                     result = self.executor.execute(plan)
@@ -326,11 +373,19 @@ class AssistantController:
                 if plan and plan.tool == "llm" and self.is_streaming_active():
                     self._was_last_request_streamed = True
 
+                if result is not None:
+                    success = result.success
+                    outcome = "SUCCESS" if result.success else "FAILED"
+                    response = result.message if result.message is not None else ""
+                else:
+                    success = False
+                    outcome = "FAILED"
+                    response = "Tool execution produced no result."
+
                 # 6. Capture Tool Results
                 with timer_scope("context_entry"):
-                    self.context_manager.add_tool_result(result, plan)
-
-                response = result.message
+                    if result is not None:
+                        self.context_manager.add_tool_result(result, plan)
 
                 # For unrelated request, if confirmation is still pending, append reminder
                 if pending is not None and unrelated_request:
