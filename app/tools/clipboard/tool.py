@@ -13,9 +13,9 @@ Security:
 from __future__ import annotations
 
 import ctypes
-import ctypes.wintypes
 import logging
-from typing import TYPE_CHECKING
+import sys
+from typing import TYPE_CHECKING, Any
 
 from app.core.logger import RequestLogger
 from app.models.plan import Plan
@@ -31,36 +31,58 @@ logger = RequestLogger("SentinelAI.ClipboardTool")
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
 
-# Declare explicit ctypes signatures to prevent 64-bit pointer truncation
-user32 = ctypes.windll.user32
-kernel32 = ctypes.windll.kernel32
+_WIN32 = sys.platform == "win32"
+_INITIALIZED = False
+user32: Any = None
+kernel32: Any = None
 
-user32.OpenClipboard.argtypes = [ctypes.wintypes.HWND]
-user32.OpenClipboard.restype = ctypes.wintypes.BOOL
 
-user32.GetClipboardData.argtypes = [ctypes.wintypes.UINT]
-user32.GetClipboardData.restype = ctypes.wintypes.HANDLE
+def _ensure_windows_clipboard() -> tuple[Any, Any]:
+    """Lazily initialize Windows ctypes API bindings.
 
-user32.SetClipboardData.argtypes = [ctypes.wintypes.UINT, ctypes.wintypes.HANDLE]
-user32.SetClipboardData.restype = ctypes.wintypes.HANDLE
+    Raises:
+        OSError: If running on a non-Windows platform.
+    """
+    global _INITIALIZED, user32, kernel32
+    if not _WIN32:
+        raise OSError(f"Clipboard operations are only supported on Windows (detected: '{sys.platform}').")
 
-user32.EmptyClipboard.argtypes = []
-user32.EmptyClipboard.restype = ctypes.wintypes.BOOL
+    if not _INITIALIZED:
+        import ctypes.wintypes
 
-user32.CloseClipboard.argtypes = []
-user32.CloseClipboard.restype = ctypes.wintypes.BOOL
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
 
-kernel32.GlobalAlloc.argtypes = [ctypes.wintypes.UINT, ctypes.c_size_t]
-kernel32.GlobalAlloc.restype = ctypes.wintypes.HGLOBAL
+        user32.OpenClipboard.argtypes = [ctypes.wintypes.HWND]
+        user32.OpenClipboard.restype = ctypes.wintypes.BOOL
 
-kernel32.GlobalFree.argtypes = [ctypes.wintypes.HGLOBAL]
-kernel32.GlobalFree.restype = ctypes.wintypes.HGLOBAL
+        user32.GetClipboardData.argtypes = [ctypes.wintypes.UINT]
+        user32.GetClipboardData.restype = ctypes.wintypes.HANDLE
 
-kernel32.GlobalLock.argtypes = [ctypes.wintypes.HGLOBAL]
-kernel32.GlobalLock.restype = ctypes.c_void_p
+        user32.SetClipboardData.argtypes = [ctypes.wintypes.UINT, ctypes.wintypes.HANDLE]
+        user32.SetClipboardData.restype = ctypes.wintypes.HANDLE
 
-kernel32.GlobalUnlock.argtypes = [ctypes.wintypes.HGLOBAL]
-kernel32.GlobalUnlock.restype = ctypes.wintypes.BOOL
+        user32.EmptyClipboard.argtypes = []
+        user32.EmptyClipboard.restype = ctypes.wintypes.BOOL
+
+        user32.CloseClipboard.argtypes = []
+        user32.CloseClipboard.restype = ctypes.wintypes.BOOL
+
+        kernel32.GlobalAlloc.argtypes = [ctypes.wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = ctypes.wintypes.HGLOBAL
+
+        kernel32.GlobalFree.argtypes = [ctypes.wintypes.HGLOBAL]
+        kernel32.GlobalFree.restype = ctypes.wintypes.HGLOBAL
+
+        kernel32.GlobalLock.argtypes = [ctypes.wintypes.HGLOBAL]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+
+        kernel32.GlobalUnlock.argtypes = [ctypes.wintypes.HGLOBAL]
+        kernel32.GlobalUnlock.restype = ctypes.wintypes.BOOL
+
+        _INITIALIZED = True
+
+    return user32, kernel32
 
 
 
@@ -71,22 +93,23 @@ def _read_clipboard_text() -> str | None:
         The clipboard text content, or None if the clipboard is empty or
         does not contain text.
     """
-    if not user32.OpenClipboard(None):
+    u32, k32 = _ensure_windows_clipboard()
+    if not u32.OpenClipboard(None):
         raise OSError("Failed to open clipboard.")
     try:
-        handle = user32.GetClipboardData(CF_UNICODETEXT)
+        handle = u32.GetClipboardData(CF_UNICODETEXT)
         if not handle:
             return None
-        ptr = kernel32.GlobalLock(handle)
+        ptr = k32.GlobalLock(handle)
         if not ptr:
             return None
         try:
             text = ctypes.wstring_at(ptr)
             return text
         finally:
-            kernel32.GlobalUnlock(handle)
+            k32.GlobalUnlock(handle)
     finally:
-        user32.CloseClipboard()
+        u32.CloseClipboard()
 
 
 def _write_clipboard_text(text: str) -> None:
@@ -98,29 +121,30 @@ def _write_clipboard_text(text: str) -> None:
     Raises:
         OSError: If any clipboard API call fails.
     """
-    if not user32.OpenClipboard(None):
+    u32, k32 = _ensure_windows_clipboard()
+    if not u32.OpenClipboard(None):
         raise OSError("Failed to open clipboard.")
     try:
-        user32.EmptyClipboard()
+        u32.EmptyClipboard()
         # Encode as UTF-16-LE with null terminator, allocate global memory
         encoded = text.encode("utf-16-le") + b"\x00\x00"
-        h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
+        h_mem = k32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
         if not h_mem:
             raise OSError("GlobalAlloc failed.")
-        ptr = kernel32.GlobalLock(h_mem)
+        ptr = k32.GlobalLock(h_mem)
         if not ptr:
-            kernel32.GlobalFree(h_mem)
+            k32.GlobalFree(h_mem)
             raise OSError("GlobalLock failed.")
         try:
             ctypes.memmove(ptr, encoded, len(encoded))
         finally:
-            kernel32.GlobalUnlock(h_mem)
-        result = user32.SetClipboardData(CF_UNICODETEXT, h_mem)
+            k32.GlobalUnlock(h_mem)
+        result = u32.SetClipboardData(CF_UNICODETEXT, h_mem)
         if not result:
-            kernel32.GlobalFree(h_mem)
+            k32.GlobalFree(h_mem)
             raise OSError("SetClipboardData failed.")
     finally:
-        user32.CloseClipboard()
+        u32.CloseClipboard()
 
 
 

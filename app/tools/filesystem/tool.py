@@ -208,7 +208,11 @@ class FilesystemTool(Tool):
             return ExecutionResult(success=False, message=f"Permission denied: cannot access '{original_path}'.")
         except OSError as exc:
             logger.error("Read failed (OS error during stat): '%s' — %s", canonical, exc)
-            return ExecutionResult(success=False, message=f"Cannot access '{original_path}': {exc}")
+            return ExecutionResult(
+                success=False,
+                message=f"Cannot access '{original_path}': an operating system error occurred.",
+                data={"error": type(exc).__name__},
+            )
 
         if size > MAX_READ_SIZE_BYTES:
             limit_mb = MAX_READ_SIZE_BYTES / (1024 * 1024)
@@ -246,7 +250,11 @@ class FilesystemTool(Tool):
             return ExecutionResult(success=False, message=f"Permission denied: cannot read '{original_path}'.")
         except OSError as exc:
             logger.error("Read failed (OS error): '%s' — %s", canonical, exc)
-            return ExecutionResult(success=False, message=f"Cannot read '{original_path}': {exc}")
+            return ExecutionResult(
+                success=False,
+                message=f"Cannot read '{original_path}': an operating system error occurred.",
+                data={"error": type(exc).__name__},
+            )
 
         # ── 4. Success ────────────────────────────────────────────
         logger.info("Read successful: '%s' (%d bytes).", canonical, size)

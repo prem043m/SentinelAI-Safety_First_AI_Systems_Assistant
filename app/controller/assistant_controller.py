@@ -324,12 +324,9 @@ class AssistantController:
                         risk_status = decision.risk.value
 
                         # Generate the confirmation message
-                        response = (
-                            f"Confirmation required.\n\n"
-                            f"This will replace the current clipboard contents.\n\n"
-                            f"Risk: {decision.risk.value}\n\n"
-                            f"Continue? [yes/no]"
-                        )
+                        from app.policy.confirmation import format_confirmation_message
+
+                        response = format_confirmation_message(plan, decision.risk.value)
 
                         self.context_manager.pending_confirmation = PendingConfirmation(
                             plan=plan,
@@ -401,8 +398,11 @@ class AssistantController:
 
             except Exception as exc:
                 success = False
-                logger.error("Error processing request: %s", exc, exc_info=True)
-                response = f"An internal error occurred: {exc}"
+                outcome = "ERROR"
+                logger.error("Error processing request [%s]: %s", request_id, exc, exc_info=True)
+                from app.utils.error_sanitizer import format_user_error
+
+                response = format_user_error(exc, request_id=request_id)
                 return response
 
             finally:
@@ -579,12 +579,9 @@ class AssistantController:
             resumption_plan = Plan(steps=remaining_steps, plan_id=original_plan.plan_id)
             resumption_plan.outcome = original_plan.outcome
 
-            response = (
-                f"Confirmation required.\n\n"
-                f"Workflow step: {pending_step.intent}\n\n"
-                f"Risk: {risk}\n\n"
-                f"Continue? [yes/no]"
-            )
+            from app.policy.confirmation import format_confirmation_message
+
+            response = format_confirmation_message(pending_step, risk)
 
             self.context_manager.pending_confirmation = PendingConfirmation(
                 plan=resumption_plan,

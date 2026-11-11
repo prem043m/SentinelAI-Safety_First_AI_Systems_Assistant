@@ -102,12 +102,16 @@ class ApplicationDatabase:
         """Load the database from disk or initialize from the seed set."""
         self._applications.clear()
 
-        if self._file_path is not None and self._file_path.exists():
-            payload = json.loads(self._file_path.read_text(encoding="utf-8"))
-            for item in payload.get("applications", []):
-                application = Application.from_dict(item)
-                self._applications[application.id] = application
-            return self.all()
+        if self._file_path is not None:
+            try:
+                if self._file_path.exists():
+                    payload = json.loads(self._file_path.read_text(encoding="utf-8"))
+                    for item in payload.get("applications", []):
+                        application = Application.from_dict(item)
+                        self._applications[application.id] = application
+                    return self.all()
+            except (OSError, json.JSONDecodeError) as exc:
+                logger.warning("Could not read applications database from '%s': %s", self._file_path, exc)
 
         for application in self._seed:
             self._applications[application.id] = application
@@ -120,11 +124,14 @@ class ApplicationDatabase:
         if self._file_path is None:
             return
 
-        self._file_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"applications": [application.to_dict() for application in self.all()]}
-        temporary_path = self._file_path.with_suffix(f"{self._file_path.suffix}.tmp")
-        temporary_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-        temporary_path.replace(self._file_path)
+        try:
+            self._file_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {"applications": [application.to_dict() for application in self.all()]}
+            temporary_path = self._file_path.with_suffix(f"{self._file_path.suffix}.tmp")
+            temporary_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            temporary_path.replace(self._file_path)
+        except OSError as exc:
+            logger.warning("Could not persist applications database to '%s': %s", self._file_path, exc)
 
     def all(self) -> tuple[Application, ...]:
         return tuple(sorted(self._applications.values(), key=lambda application: application.name.casefold()))

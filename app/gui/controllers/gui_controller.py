@@ -60,7 +60,9 @@ class BackendWorker(QThread):
 
         except Exception as exc:
             logger.error("Error during background execution: %s", exc, exc_info=True)
-            self.error_occurred.emit(f"An internal error occurred: {exc}", "ERR-SYS")
+            from app.utils.error_sanitizer import format_user_error
+
+            self.error_occurred.emit(format_user_error(exc), "ERR-SYS")
 
     def _on_token(self, token: str) -> None:
         """Streaming callback invoked on the worker thread — emits signal safely."""
