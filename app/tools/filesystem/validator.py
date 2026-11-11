@@ -37,31 +37,13 @@ from app.tools.filesystem.config import (
     BLOCKED_PATTERNS,
     AllowedRoot,
     FileOperation,
+    _normalize_drive,
 )
 
 logger = logging.getLogger("SentinelAI.PathValidator")
 
 
 # ── Module-level security helpers (A2) ───────────────────────────
-
-
-def _normalize_drive(path: Path) -> Path:
-    """Normalize a Windows drive letter to uppercase.
-
-    Ensures ``c:\\Users`` and ``C:\\Users`` produce the same path
-    for containment checks.  On non-Windows platforms this is a
-    no-op.
-
-    Args:
-        path: A resolved, absolute path.
-
-    Returns:
-        The same path with an uppercased drive letter.
-    """
-    path_str = str(path)
-    if len(path_str) >= 2 and path_str[1] == ":":
-        return Path(path_str[0].upper() + path_str[1:])
-    return path
 
 
 def _is_reparse_point(lstat_result: os.stat_result) -> bool:

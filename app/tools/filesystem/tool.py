@@ -244,10 +244,8 @@ class FilesystemTool(Tool):
                 logger.error("Read failed (permission denied): '%s'.", canonical)
                 return ExecutionResult(success=False, message=f"Permission denied: cannot read '{original_path}'.")
             else:
+                # Path is an accessible directory that failed read_text due to directory status; list it
                 return self._list_directory(canonical, {}, original_path)
-
-            logger.error("Read failed (permission denied): '%s'.", canonical)
-            return ExecutionResult(success=False, message=f"Permission denied: cannot read '{original_path}'.")
         except OSError as exc:
             logger.error("Read failed (OS error): '%s' — %s", canonical, exc)
             return ExecutionResult(

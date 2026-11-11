@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+from pathlib import Path
 from typing import Callable
 
 import requests
@@ -19,6 +20,21 @@ from app.core.timing import timer_scope, record_metadata
 from app.tools.result import ExecutionResult
 
 logger = RequestLogger("SentinelAI.ChatTool")
+
+
+def get_debug_prompt_path() -> Path:
+    """Return the absolute path for debug prompt logging (BUG-05).
+
+    Resolves to the project's 'logs/last_prompt.txt' directory regardless of
+    the current working directory, preventing stray log creation in arbitrary
+    runtime locations.
+    """
+    custom = os.environ.get("SENTINELAI_DEBUG_PROMPT_PATH")
+    if custom:
+        return Path(custom).resolve()
+
+    project_root = Path(__file__).resolve().parent.parent.parent.parent
+    return project_root / "logs" / "last_prompt.txt"
 
 
 class ChatTool(Tool):
@@ -49,6 +65,11 @@ class ChatTool(Tool):
         self._streaming_callback = streaming_callback
         self._cancel_checker = cancel_checker
 
+    def abort(self) -> None:
+        """Immediately abort any active in-flight LLM requests."""
+        if hasattr(self._llm, "abort"):
+            self._llm.abort()
+
     def execute(self, plan: Plan) -> ExecutionResult:
         """Build a contextual chat prompt and return the LLM's response.
 
@@ -68,6 +89,14 @@ class ChatTool(Tool):
         """
         prompt: str = plan.parameters.get("prompt", "")
         prompt_lower = prompt.strip().lower()
+
+        if self._cancel_checker and self._cancel_checker():
+            logger.info("ChatTool execution cancelled before context resolution.")
+            return ExecutionResult(
+                success=True,
+                message="[Generation stopped by user]",
+                data={"type": "chat", "cancelled": True},
+            )
 
         try:
             with timer_scope("ContextResolver"):
@@ -151,10 +180,17 @@ class ChatTool(Tool):
 
             # Format human-readable structured debug prompt file (exact prompt sent to LLM)
             try:
-                os.makedirs("logs", exist_ok=True)
-                with open("logs/last_prompt.txt", "w", encoding="utf-8") as f:
-                    f.write(chat_prompt)
-                logger.info("Saved exact minimized prompt to 'logs/last_prompt.txt'")
+                log_path = get_debug_prompt_path()
+                try:
+                    log_path.parent.mkdir(parents=True, exist_ok=True)
+                    log_path.write_text(chat_prompt, encoding="utf-8")
+                    logger.info("Saved exact minimized prompt to '%s'", log_path)
+                except OSError:
+                    # Fallback to ~/.sentinelai/logs/ if project directory is unwritable
+                    fallback = Path.home() / ".sentinelai" / "logs" / "last_prompt.txt"
+                    fallback.parent.mkdir(parents=True, exist_ok=True)
+                    fallback.write_text(chat_prompt, encoding="utf-8")
+                    logger.info("Saved exact minimized prompt to fallback '%s'", fallback)
             except Exception as e:
                 logger.warning("Failed to save debug prompt file: %s", e)
 
@@ -167,14 +203,18 @@ class ChatTool(Tool):
                         if self._cancel_checker and self._cancel_checker():
                             logger.info("LLM streaming cancelled by user request.")
                             was_cancelled = True
+                            self.abort()
                             break
                         self._streaming_callback(token)
                         chunks.append(token)
                     response = "".join(chunks)
                     if was_cancelled:
-                        response += "\n\n[Generation stopped by user]"
+                        response += ("\n\n[Generation stopped by user]" if chunks else "[Generation stopped by user]")
                 else:
                     response = self._llm.generate(chat_prompt)
+                    if self._cancel_checker and self._cancel_checker():
+                        was_cancelled = True
+                        response = "[Generation stopped by user]"
 
             record_metadata("response_length", len(response))
 
@@ -185,6 +225,13 @@ class ChatTool(Tool):
             TimeoutError,
             Exception,
         ) as exc:
+            if self._cancel_checker and self._cancel_checker():
+                logger.info("Chat generation unblocked by user cancellation: %s", exc)
+                return ExecutionResult(
+                    success=True,
+                    message="[Generation stopped by user]",
+                    data={"type": "chat", "cancelled": True},
+                )
             logger.error("Chat generation failed: %s", exc)
             return ExecutionResult(
                 success=False,

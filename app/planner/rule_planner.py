@@ -362,7 +362,7 @@ class RulePlanner(PlannerStrategy):
 
         github_match = re.search(
             r"(?:open|go\s+to|browse|visit|navigate\s+to)\s+"
-            r"(?:https?://)?(?:www\.)?(?:gitub|github)(?:\.com)?/(\S+)",
+            r"(?:https?://)?(?:www\.)?github(?:\.com)?/(\S+)",
             normalized_input,
             re.IGNORECASE,
         )
@@ -604,6 +604,7 @@ class RulePlanner(PlannerStrategy):
             r"\b(clipbard|clipbd|clip-board)\b": "clipboard",
             r"\b(verion|vrsion)\b": "version",
             r"\b(explen|explain)\b": "explain",
+            r"\bgitub\b": "github",
         }
 
         normalized = text

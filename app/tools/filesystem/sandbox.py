@@ -36,26 +36,14 @@ from typing import Sequence
 from app.tools.filesystem.config import (
     BLOCKED_PATTERNS,
     AllowedRoot,
+    _normalize_drive,
 )
 
 logger = logging.getLogger("SentinelAI.Archon.SandboxConfig")
 
 # ── System paths that can NEVER be approved as roots ─────────────
-# Matching is case-insensitive against the resolved absolute path.
-
-_SYSTEM_ROOT_BLOCKLIST: tuple[str, ...] = (
-    # Windows system directories
-    "windows",
-    "program files",
-    "program files (x86)",
-    "programdata",
-    "$recycle.bin",
-    "system volume information",
-    # Entire drive roots are blocked to prevent accidentally granting
-    # full-drive access. Users must approve specific subdirectories.
-    # Exception: if the path resolves to exactly a drive root (e.g. D:\)
-    # we allow it only when explicitly confirmed via is_drive_root_ok.
-)
+# Canonical blocklist derived from BLOCKED_PATTERNS in config.py (SEC-04).
+_SYSTEM_ROOT_BLOCKLIST: tuple[str, ...] = BLOCKED_PATTERNS
 
 _PERSISTENCE_FILE_NAME = "sandbox.json"
 _DEFAULT_PERSISTENCE_DIR = Path.home() / ".sentinelai"
@@ -96,7 +84,7 @@ class SandboxConfig:
     ) -> None:
         self._lock = threading.Lock()
         self._roots: list[AllowedRoot] = []
-        self._blocked = _SYSTEM_ROOT_BLOCKLIST + blocked_patterns
+        self._blocked = tuple(dict.fromkeys(_SYSTEM_ROOT_BLOCKLIST + blocked_patterns))
 
         if persistence_path is None:
             self._persistence_path: Path | None = None
@@ -291,19 +279,10 @@ class SandboxConfig:
         #    for AppData, Windows, Program Files, etc. as registration targets.
         if parts_lower:
             final_lower = parts_lower[-1]
-            # Check _SYSTEM_ROOT_BLOCKLIST
             for blocked in self._blocked:
                 if final_lower == blocked:
                     raise SandboxValidationError(
                         f"Cannot add '{original}': '{blocked}' is a "
-                        f"restricted system directory and cannot be used "
-                        f"as a sandbox root."
-                    )
-            # Check BLOCKED_PATTERNS from config
-            for pattern in BLOCKED_PATTERNS:
-                if final_lower == pattern:
-                    raise SandboxValidationError(
-                        f"Cannot add '{original}': '{pattern}' is a "
                         f"restricted system directory and cannot be used "
                         f"as a sandbox root."
                     )
@@ -319,12 +298,6 @@ class SandboxConfig:
                 raise SandboxValidationError(
                     f"Cannot add '{original}': path is within a "
                     f"restricted system directory ('{blocked}')."
-                )
-        for pattern in BLOCKED_PATTERNS:
-            if pattern in top_level_parts:
-                raise SandboxValidationError(
-                    f"Cannot add '{original}': path is within a "
-                    f"restricted system directory ('{pattern}')."
                 )
 
     def _save(self) -> None:
@@ -432,18 +405,3 @@ def create_default_sandbox(
 
     return SandboxConfig(persistence_path=persistence_path)
 
-
-# ── Utilities ─────────────────────────────────────────────────────
-
-
-def _normalize_drive(path: Path) -> Path:
-    """Normalize Windows drive letters to uppercase.
-
-    Ensures ``c:\\Users`` and ``C:\\Users`` compare as equal.
-    On non-Windows platforms this is a no-op.
-    """
-    path_str = str(path)
-    # Windows drive: starts with a single letter followed by ':'
-    if len(path_str) >= 2 and path_str[1] == ":":
-        return Path(path_str[0].upper() + path_str[1:])
-    return path
