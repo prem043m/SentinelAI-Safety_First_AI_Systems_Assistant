@@ -16,3 +16,6 @@ class PolicyDecision:
     reason: str | None = None
 
     policy_version: str = POLICY_VERSION
+
+    # True when the operation is refused because it is not implemented (not a policy violation).
+    unsupported: bool = False

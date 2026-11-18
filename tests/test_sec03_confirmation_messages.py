@@ -113,22 +113,32 @@ class TestSEC03ConfirmationMessages:
         assert "modify system state" in msg
         assert "clipboard" not in msg.lower()
 
-    def test_controller_presents_operation_specific_confirmation_for_delete(
+    def test_controller_refuses_unimplemented_delete_without_pending_confirmation(
         self, controller: AssistantController
     ) -> None:
-        """Requirement: Controller uses format_confirmation_message and never shows clipboard text for delete."""
+        """delete_file has a message template but no implementation: refuse, never ask to confirm."""
         delete_plan = Plan(intent="delete_file", tool="filesystem", parameters={"path": "report.docx"})
 
         with patch.object(controller.planner, "create_plan", return_value=delete_plan):
             res = controller.process_message("delete report.docx")
 
-            assert "Confirmation required." in res
-            assert "Delete File" in res
-            assert "report.docx" in res
-            assert "cannot be undone" in res
-            # Must never show clipboard
-            assert "clipboard" not in res.lower()
-            assert controller.context_manager.pending_confirmation is not None
+        assert "not implemented" in res
+        assert "Confirmation required." not in res
+        assert controller.context_manager.pending_confirmation is None
+
+    def test_controller_presents_operation_specific_confirmation_for_write(
+        self, controller: AssistantController
+    ) -> None:
+        """Requirement: Controller uses format_confirmation_message and shows operation-specific text."""
+        write_plan = Plan(intent="write_clipboard", tool="clipboard", parameters={"text": "hello"})
+
+        with patch.object(controller.planner, "create_plan", return_value=write_plan):
+            res = controller.process_message("copy hello to clipboard")
+
+        assert "Confirmation required." in res
+        assert "Write to Clipboard" in res
+        assert "5 characters" in res
+        assert controller.context_manager.pending_confirmation is not None
 
     def test_workflow_step_presents_operation_specific_confirmation(
         self, controller: AssistantController
@@ -137,22 +147,20 @@ class TestSEC03ConfirmationMessages:
         step1 = PlanStep(id="step-1", intent="read_clipboard", tool="clipboard")
         step2 = PlanStep(
             id="step-2",
-            intent="delete_file",
-            tool="filesystem",
-            parameters={"path": "temp.txt"},
+            intent="write_clipboard",
+            tool="clipboard",
+            parameters={"text": "temp"},
             depends_on=["step-1"],
         )
-        wf_plan = Plan(steps=[step1, step2], plan_id="wf-del-test")
+        wf_plan = Plan(steps=[step1, step2], plan_id="wf-write-test")
 
         with patch.object(controller.planner, "create_plan", return_value=wf_plan), \
              patch("app.tools.clipboard.tool._read_clipboard_text", return_value="ok"):
             res = controller.process_message("run workflow")
 
             assert "Confirmation required." in res
-            assert "Delete File" in res
-            assert "temp.txt" in res
-            assert "cannot be undone" in res
-            assert "clipboard" not in res.lower()
+            assert "Write to Clipboard" in res
+            assert "4 characters" in res
 
 
 class TestSEC03ConfirmationMessageSafety:

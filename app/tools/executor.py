@@ -30,6 +30,18 @@ class ToolExecutor:
         If no tool is registered for the requested name, a failure result is
         returned without raising an exception.
         """
+        from app.policy.rules import is_authorized_pair
+
+        # Defence in depth: never dispatch an intent to a tool it is not bound to.
+        if not is_authorized_pair(plan.intent, plan.tool):
+            logger.error(
+                "Execution refused: intent '%s' is not bound to tool '%s'", plan.intent, plan.tool
+            )
+            return ExecutionResult(
+                success=False,
+                message=f"Execution refused: intent '{plan.intent}' is not authorized for tool '{plan.tool}'.",
+            )
+
         tool = self._registry.get(plan.tool)
 
         if tool is None:

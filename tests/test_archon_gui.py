@@ -133,7 +133,10 @@ def test_settings_view_sandbox_panel_rendering(qapp, tmp_path):
     assert str(approved_dir.resolve()) in row.root_data["path"]
 
     # Trigger remove from row
-    row.on_remove(row.root_data["path"])
+    from PySide6.QtWidgets import QMessageBox
+
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+        row.on_remove(row.root_data["path"])
     _pump_events(0.1)
 
 
@@ -260,12 +263,11 @@ def test_artifact_view_multiple_loads_stability(qapp):
 
     art = Artifact(
         id="art-001",
-        name="test.txt",
-        type=ExecutionArtifactType.OUTPUT,
-        content="Sample content",
         request_id="req-001",
-        step_id="step-1",
-        intent="test",
+        name="test.txt",
+        type=ExecutionArtifactType.TEXT,
+        content="Sample content",
+        metadata={"step_id": "step-1", "intent": "test"},
     )
 
     view.load_artifacts([art])

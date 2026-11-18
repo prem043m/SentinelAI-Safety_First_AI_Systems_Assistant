@@ -12,13 +12,14 @@ IDs are tracked across all execution layers.
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from app.archon.authority import ArchonAuthority
 
 from app.context.manager import ContextManager, PendingConfirmation
-from app.core.history import ExecutionHistory, ExecutionRecord
+from app.core.history import ExecutionHistory, ExecutionRecord, normalize_outcome
 from app.core.logger import RequestLogger
 from app.core.request_context import generate_request_id, request_id_scope
 from app.core.timing import clear_timings, get_timings, record_timing, timer_scope, get_metadata, record_metadata
@@ -48,6 +49,9 @@ class AssistantController:
         context_manager: Session-scoped conversation context.
         history: Session-scoped execution history registry.
     """
+
+    # Seconds a confirmation prompt stays valid.
+    CONFIRMATION_TTL_SECONDS = 300
 
     def __init__(
         self,
@@ -96,6 +100,7 @@ class AssistantController:
             self._authority = ArchonAuthority()
 
         self._was_last_request_streamed = False
+        self._workflow_outcome_override: str | None = None
 
     @property
     def authority(self) -> ArchonAuthority:
@@ -147,6 +152,25 @@ class AssistantController:
                 pending = self.context_manager.pending_confirmation
                 unrelated_request = False
 
+                # Confirmations expire: a stale prompt must never authorize a later "yes".
+                if pending is not None and (time.time() - pending.timestamp) > self.CONFIRMATION_TTL_SECONDS:
+                    expired_intent = pending.plan.intent
+                    self.context_manager.pending_confirmation = None
+                    pending = None
+                    logger.info("Pending confirmation for '%s' expired.", expired_intent)
+                    if message.strip().lower() in ("yes", "y", "confirm", "confirmed", "continue", "proceed", "do it"):
+                        outcome = "CANCELLED"
+                        success = False
+                        response = (
+                            f"The confirmation for '{expired_intent}' expired after "
+                            f"{self.CONFIRMATION_TTL_SECONDS // 60} minutes and was cancelled. "
+                            "Please repeat the request if you still want it."
+                        )
+                        with timer_scope("context_entry"):
+                            self.context_manager.add_user_message(message)
+                            self.context_manager.add_notice(response)
+                        return response
+
                 if pending is not None:
                     normalized = message.strip().lower()
                     if normalized in ("yes", "y", "confirm", "confirmed", "continue", "proceed", "do it"):
@@ -182,8 +206,8 @@ class AssistantController:
                                 original_plan=plan,
                                 request_id=request_id,
                             )
-                            outcome = wf_result.status
-                            success = (wf_result.status == "SUCCESS")
+                            outcome = self._workflow_outcome_override or wf_result.status
+                            success = (outcome == "SUCCESS")
                             from app.tools.result import ExecutionResult
 
                             result = ExecutionResult(
@@ -198,8 +222,12 @@ class AssistantController:
                             )
 
                             with timer_scope("context_entry"):
-                                self.context_manager.add_tool_result(result, plan)
-                                self.context_manager.add_assistant_message(response)
+                                # Steps were recorded individually by the WorkflowExecutor; recording the
+                                # synthesized summary result again would create a bogus second artifact.
+                                if outcome == "SUCCESS":
+                                    self.context_manager.add_assistant_message(response)
+                                else:
+                                    self.context_manager.add_notice(response)
 
                             return response
                     elif normalized in ("no", "n", "cancel", "cancel it", "stop", "don't"):
@@ -213,7 +241,7 @@ class AssistantController:
                         # Add user and assistant messages
                         with timer_scope("context_entry"):
                             self.context_manager.add_user_message(message)
-                            self.context_manager.add_assistant_message(response)
+                            self.context_manager.add_notice(response)
                         return response
                     else:
                         # Unrelated request: process the input normally but don't clear the pending confirmation
@@ -224,10 +252,11 @@ class AssistantController:
                 if not is_confirmed_execution and outcome != "CANCELLED":
                     if self.is_cancellation_requested():
                         outcome = "CANCELLED"
+                        success = False
                         response = "Operation cancelled."
                         with timer_scope("context_entry"):
                             self.context_manager.add_user_message(message)
-                            self.context_manager.add_assistant_message(response)
+                            self.context_manager.add_notice(response)
                         return response
 
                     # 2. Add user message
@@ -246,7 +275,7 @@ class AssistantController:
                             f"Reason: {plan.parameters.get('reason', 'This operation is not supported.')}"
                         )
                         with timer_scope("context_entry"):
-                            self.context_manager.add_assistant_message(response)
+                            self.context_manager.add_notice(response)
                         return response
 
                     # Check for multi-step workflow
@@ -266,11 +295,12 @@ class AssistantController:
                             original_plan=plan,
                             request_id=request_id,
                         )
-                        outcome = wf_result.status
+                        outcome = self._workflow_outcome_override or wf_result.status
+                        success = (outcome == "SUCCESS")
                         from app.tools.result import ExecutionResult
 
                         result = ExecutionResult(
-                            success=(wf_result.status == "SUCCESS"),
+                            success=success,
                             message=response,
                             data={
                                 "is_workflow": True,
@@ -287,8 +317,10 @@ class AssistantController:
                             )
 
                         with timer_scope("context_entry"):
-                            self.context_manager.add_tool_result(result, plan)
-                            self.context_manager.add_assistant_message(response)
+                            if outcome == "SUCCESS":
+                                self.context_manager.add_assistant_message(response)
+                            else:
+                                self.context_manager.add_notice(response)
 
                         return response
 
@@ -297,26 +329,28 @@ class AssistantController:
                         decision = self.policy.evaluate(plan)
 
                     if not decision.allowed:
-                        outcome = "BLOCKED"
+                        outcome = "UNSUPPORTED" if getattr(decision, "unsupported", False) is True else "BLOCKED"
                         success = False
                         response = (
-                            f"Blocked by Policy Engine.\n"
-                            f"Reason: {decision.reason}"
+                            ("Unsupported operation.\n" if outcome == "UNSUPPORTED" else "Blocked by Policy Engine.\n")
+                            + f"Reason: {decision.reason}"
                         )
                         with timer_scope("context_entry"):
-                            self.context_manager.add_assistant_message(response)
+                            self.context_manager.add_notice(response)
                         return response
 
                     if decision.confirmation_required:
                         # If another confirmation is already pending, refuse to overwrite it
                         if pending is not None:
+                            outcome = "DENIED"
+                            success = False
                             response = (
                                 "Cannot request confirmation. An operation is already pending confirmation.\n\n"
                                 f"Confirmation still pending for:\n{pending.plan.intent}\n\n"
                                 "Reply \"yes\" to execute it or \"no\" to cancel."
                             )
                             with timer_scope("context_entry"):
-                                self.context_manager.add_assistant_message(response)
+                                self.context_manager.add_notice(response)
                             return response
 
                         outcome = "CONFIRMATION_REQUIRED"
@@ -336,7 +370,7 @@ class AssistantController:
                             timestamp=time.time(),
                         )
                         with timer_scope("context_entry"):
-                            self.context_manager.add_assistant_message(response)
+                            self.context_manager.add_notice(response)
                         return response
 
                 # Re-evaluate policy for confirmed execution
@@ -344,14 +378,14 @@ class AssistantController:
                     with timer_scope("policy_evaluation"):
                         decision = self.policy.evaluate(plan)
                     if not decision.allowed:
-                        outcome = "BLOCKED"
+                        outcome = "UNSUPPORTED" if getattr(decision, "unsupported", False) is True else "BLOCKED"
                         success = False
                         response = (
-                            f"Blocked by Policy Engine.\n"
-                            f"Reason: {decision.reason}"
+                            ("Unsupported operation.\n" if outcome == "UNSUPPORTED" else "Blocked by Policy Engine.\n")
+                            + f"Reason: {decision.reason}"
                         )
                         with timer_scope("context_entry"):
-                            self.context_manager.add_assistant_message(response)
+                            self.context_manager.add_notice(response)
                         return response
                     risk_status = decision.risk.value
 
@@ -360,7 +394,7 @@ class AssistantController:
                     success = False
                     response = "Operation cancelled."
                     with timer_scope("context_entry"):
-                        self.context_manager.add_assistant_message(response)
+                        self.context_manager.add_notice(response)
                     return response
 
                 # 5. Tool Execution
@@ -381,10 +415,15 @@ class AssistantController:
 
                 # 6. Capture Tool Results
                 with timer_scope("context_entry"):
-                    if result is not None:
+                    # Workflow steps were already recorded individually by the WorkflowExecutor;
+                    # the synthesized summary result must not create a second, bogus artifact.
+                    is_workflow_summary = bool((getattr(result, "data", None) or {}).get("is_workflow"))
+                    if result is not None and not is_workflow_summary:
                         self.context_manager.add_tool_result(result, plan)
 
-                # For unrelated request, if confirmation is still pending, append reminder
+                # History keeps the real reply; the pending-confirmation reminder is a
+                # notice shown to the user only and never enters the model's context.
+                stored_response = response
                 if pending is not None and unrelated_request:
                     response += (
                         f"\n\nConfirmation still pending for:\n{pending.plan.intent}\n\n"
@@ -392,7 +431,7 @@ class AssistantController:
                     )
 
                 with timer_scope("context_entry"):
-                    self.context_manager.add_assistant_message(response)
+                    self.context_manager.add_assistant_message(stored_response)
 
                 return response
 
@@ -489,6 +528,7 @@ class AssistantController:
                     success=success,
                     policy_version=pol_ver,
                     parent_request_id=parent_request_id,
+                    outcome=normalize_outcome(outcome, plan, success).value,
                 )
                 self.history.add_record(record)
 
@@ -519,6 +559,24 @@ class AssistantController:
         chat_tool = self.executor._registry.get("llm")
         if chat_tool and hasattr(chat_tool, "_streaming_callback"):
             chat_tool._streaming_callback = callback
+
+    @contextmanager
+    def streaming(self, callback: Any):
+        """Register a streaming callback for exactly one request.
+
+        The callback is restored to its previous value on EVERY exit path
+        (success, exception before or during streaming, cancellation), so a
+        finished request can never leave a stale callback on the ChatTool.
+        """
+        chat_tool = None
+        if hasattr(self.executor, "_registry"):
+            chat_tool = self.executor._registry.get("llm")
+        previous = getattr(chat_tool, "_streaming_callback", None)
+        self.set_streaming_callback(callback)
+        try:
+            yield
+        finally:
+            self.set_streaming_callback(previous)
 
     def is_streaming_active(self) -> bool:
         """Return True if the ChatTool has a streaming callback registered."""
@@ -562,16 +620,32 @@ class AssistantController:
         WAITING_CONFIRMATION, this method creates and stores a PendingConfirmation
         holding a resumption Plan where steps[0] is the exact pending step.
         """
+        # Set when the controller must record a different outcome than the workflow's own status
+        # (e.g. the confirmation request itself was refused). Read by the caller.
+        self._workflow_outcome_override = None
+
         if wf_result.status == "WAITING_CONFIRMATION":
             pending_step = wf_result.pending_step
             remaining_steps = wf_result.remaining_steps
 
             if pending_step is None or not remaining_steps:
                 logger.error("WorkflowExecutor returned WAITING_CONFIRMATION but steps are missing.")
+                self._workflow_outcome_override = "ERROR"
                 return "Workflow error: confirmation state is inconsistent."
 
             step_decision = wf_result.step_results[-1].policy_decision if wf_result.step_results else None
             risk = step_decision.risk.value if step_decision and hasattr(step_decision, "risk") else "MEDIUM"
+
+            existing = self.context_manager.pending_confirmation
+            if existing is not None:
+                # Never silently displace a confirmation the user has not answered yet.
+                logger.warning("Workflow confirmation refused: another confirmation is pending.")
+                self._workflow_outcome_override = "DENIED"
+                return (
+                    "Another confirmation is still pending for:\n"
+                    f"{existing.plan.intent}\n\n"
+                    'Reply "yes" to execute it or "no" to cancel before starting another confirmed operation.'
+                )
 
             for s in remaining_steps:
                 s.metadata["is_workflow"] = True

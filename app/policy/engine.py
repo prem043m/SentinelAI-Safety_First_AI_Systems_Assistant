@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from app.core.logger import RequestLogger
 from app.models.policy_decision import PolicyDecision
 from app.policy.risk import RiskLevel
-from app.policy.rules import POLICY_RULES
+from app.policy.rules import POLICY_RULES, is_authorized_pair, is_implemented
 
 if TYPE_CHECKING:
     from app.models.plan import Plan, PlanStep
@@ -59,6 +59,27 @@ class PolicyEngine:
                 intent,
             )
             return decision
+
+        if not is_authorized_pair(intent, tool):
+            logger.warning(
+                "Policy Denied: intent='%s' is not authorized for tool='%s'.", intent, tool
+            )
+            return PolicyDecision(
+                allowed=False,
+                risk=RiskLevel.CRITICAL,
+                confirmation_required=False,
+                reason=f"Intent '{intent}' is not authorized for tool '{tool}'.",
+            )
+
+        if not is_implemented(intent):
+            logger.info("Policy: '%s' is defined but not implemented; refusing as unsupported.", intent)
+            return PolicyDecision(
+                allowed=False,
+                risk=rule["risk"],
+                confirmation_required=False,
+                reason=f"Operation '{intent}' is not implemented in this version of SentinelAI.",
+                unsupported=True,
+            )
 
         decision = PolicyDecision(
             allowed=rule["allowed"],

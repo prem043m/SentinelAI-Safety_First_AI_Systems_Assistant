@@ -248,10 +248,12 @@ def test_13_deterministic_execution_order():
             executed_order.append(self.step_name)
             return ExecutionResult(success=True, message=f"{self.step_name} done")
 
+    # Tools must be registered under the tool each intent is bound to; the executor
+    # refuses any intent/tool pair that is not an authorized binding.
     executor = ToolExecutor({
-        "t1": OrderTrackingTool("t1"),
-        "t2": OrderTrackingTool("t2"),
-        "t3": OrderTrackingTool("t3"),
+        "clipboard": OrderTrackingTool("t1"),
+        "application": OrderTrackingTool("t2"),
+        "filesystem": OrderTrackingTool("t3"),
     })
     cm = ContextManager()
     policy = MagicMock(spec=PolicyEngine)
@@ -260,9 +262,9 @@ def test_13_deterministic_execution_order():
     wf = WorkflowExecutor(policy_engine=policy, tool_executor=executor, context_manager=cm)
     plan = Plan(
         steps=[
-            PlanStep(id="1", intent="a", tool="t1"),
-            PlanStep(id="2", intent="b", tool="t2", depends_on=["1"]),
-            PlanStep(id="3", intent="c", tool="t3", depends_on=["2"]),
+            PlanStep(id="1", intent="read_clipboard", tool="clipboard"),
+            PlanStep(id="2", intent="open_application", tool="application", depends_on=["1"]),
+            PlanStep(id="3", intent="list_directory", tool="filesystem", depends_on=["2"]),
         ]
     )
     wf.execute(plan)

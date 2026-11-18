@@ -7,6 +7,8 @@ Implements User Recommendations 2 & 5:
 
 from __future__ import annotations
 
+from app.core.history import describe_record
+
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -52,9 +54,11 @@ class TraceWidget(QWidget):
             total_latency = float(val) if val is not None and isinstance(val, (int, float)) else 0.0
             req_id = self.record.request_id
 
-        badge_text = f"✓ Completed · {total_latency:.1f} ms" if total_latency > 0 else "✓ Completed"
+        facts = describe_record(self.record) if self.record else {"icon": "…", "label": "Unknown", "kind": "warn", "policy": "Not evaluated", "tool": "none"}
+        badge_text = f"{facts['icon']} {facts['label']} · {total_latency:.1f} ms" if total_latency > 0 else f"{facts['icon']} {facts['label']}"
+        badge_color = {"ok": Theme.STATUS_ONLINE, "warn": Theme.STATUS_WARNING, "bad": Theme.STATUS_ERROR}[facts["kind"]]
         self.status_badge = QLabel(badge_text)
-        self.status_badge.setStyleSheet(f"color: {Theme.STATUS_ONLINE}; font-size: 11px; font-weight: 600;")
+        self.status_badge.setStyleSheet(f"color: {badge_color}; font-size: 11px; font-weight: 600;")
         bar_layout.addWidget(self.status_badge)
 
         self.req_label = QLabel(f"ID: {req_id}")
@@ -99,7 +103,7 @@ class TraceWidget(QWidget):
             if self.record.policy_decision:
                 risk = getattr(self.record.policy_decision, "risk", None)
                 risk_str = risk.value if hasattr(risk, "value") else str(risk or "LOW")
-                decision = "Allowed" if getattr(self.record.policy_decision, "allowed", True) else "Blocked"
+                decision = "Allowed" if getattr(self.record.policy_decision, "allowed", False) else "Denied"
                 policy_val = f"{risk_str} risk — {decision}"
             if self.record.tool_result:
                 msg = getattr(self.record.tool_result, "message", "")

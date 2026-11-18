@@ -8,6 +8,8 @@ Implements Section 14:
 
 from __future__ import annotations
 
+from app.core.history import describe_record
+
 from datetime import datetime, timezone
 from typing import Sequence
 
@@ -68,11 +70,14 @@ class ActivityCard(QFrame):
         if self.record.plan:
             tool_name = getattr(self.record.plan, "tool", "LLM Chat")
 
-        policy_text = "Allowed"
-        if self.record.policy_decision:
-            policy_text = "Allowed" if getattr(self.record.policy_decision, "allowed", True) else "Blocked"
+        facts = describe_record(self.record)
+        policy_text = facts["policy"]
+        tool_name = facts["tool"]
 
-        details = f"Tool: <code>{tool_name}</code> · Policy: <b>{policy_text}</b>"
+        details = (
+            f"Outcome: <b>{facts['icon']} {facts['label']}</b> · "
+            f"Tool: <code>{tool_name}</code> · Policy: <b>{policy_text}</b>"
+        )
         det_lbl = QLabel(details)
         det_lbl.setStyleSheet(f"color: {Theme.TEXT_SECONDARY}; font-size: 11px;")
         layout.addWidget(det_lbl)

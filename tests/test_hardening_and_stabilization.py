@@ -118,7 +118,9 @@ def test_contextual_command_execution_request_rejected(controller):
 
         # Subprocess (TerminalTool) MUST NOT be executed!
         mock_subprocess.assert_not_called()
-        assert "cannot execute" in res or mock_llm.called
+        # Command-execution requests are now refused deterministically by the planner
+        # (no LLM involvement); the LLM path remains an acceptable alternative.
+        assert "not supported" in res or "cannot execute" in res or mock_llm.called
 
 
 

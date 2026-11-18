@@ -175,6 +175,10 @@ class LLMClient(LLMService):
         total_tokens = 0
         total_eval_duration_ns: int | None = None
         load_duration_ns: int | None = None
+        # Initialised up-front: a stream that ends without a "done" chunk must not
+        # raise UnboundLocalError after tokens were already produced.
+        prompt_eval_count: int | None = None
+        eval_count: int | None = None
 
         response = requests.post(url, json=payload, timeout=REQUEST_TIMEOUT, stream=True)
         with self._lock:

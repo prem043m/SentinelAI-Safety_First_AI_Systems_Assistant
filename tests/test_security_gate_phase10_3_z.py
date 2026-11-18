@@ -197,16 +197,18 @@ def test_artifact_provenance_recording(controller):
 # ────────────────────────────────────────────────────────────────────
 
 def test_risk_tiers_policy_mapping(controller):
-    """Verify LOW, MEDIUM, HIGH, CRITICAL risk tiers map correctly in PolicyEngine."""
-    plan_low = MagicMock(intent="read_clipboard", tool="clipboard")
-    plan_med = MagicMock(intent="write_clipboard", tool="clipboard")
-    plan_high = MagicMock(intent="delete_file", tool="filesystem")
-    plan_crit = MagicMock(intent="shutdown", tool="system")
+    """Verify LOW, MEDIUM, HIGH, CRITICAL risk tiers map correctly.
 
-    dec_low = controller.policy.evaluate(plan_low)
-    dec_med = controller.policy.evaluate(plan_med)
-    dec_high = controller.policy.evaluate(plan_high)
-    dec_crit = controller.policy.evaluate(plan_crit)
+    LOW/MEDIUM are implemented and evaluated by the PolicyEngine. HIGH/CRITICAL operations
+    (delete, shutdown) have defined tiers but no implementing tool, so the engine refuses them
+    as unsupported; their tiers are asserted from the rule table.
+    """
+    from app.policy.rules import POLICY_RULES
+
+    dec_low = controller.policy.evaluate(MagicMock(intent="read_clipboard", tool="clipboard"))
+    dec_med = controller.policy.evaluate(MagicMock(intent="write_clipboard", tool="clipboard"))
+    dec_high = controller.policy.evaluate(MagicMock(intent="delete_file", tool="filesystem"))
+    dec_crit = controller.policy.evaluate(MagicMock(intent="shutdown", tool="system"))
 
     assert dec_low.risk == RiskLevel.LOW
     assert not dec_low.confirmation_required
@@ -214,11 +216,15 @@ def test_risk_tiers_policy_mapping(controller):
     assert dec_med.risk == RiskLevel.MEDIUM
     assert dec_med.confirmation_required
 
+    assert POLICY_RULES["delete_file"]["risk"] == RiskLevel.HIGH
+    assert POLICY_RULES["delete_file"]["confirmation"] is True
     assert dec_high.risk == RiskLevel.HIGH
-    assert dec_high.confirmation_required
+    assert not dec_high.allowed and dec_high.unsupported
 
+    assert POLICY_RULES["shutdown"]["risk"] == RiskLevel.CRITICAL
+    assert POLICY_RULES["shutdown"]["confirmation"] is True
     assert dec_crit.risk == RiskLevel.CRITICAL
-    assert dec_crit.confirmation_required
+    assert not dec_crit.allowed and dec_crit.unsupported
 
 
 # ────────────────────────────────────────────────────────────────────

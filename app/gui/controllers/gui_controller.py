@@ -47,10 +47,27 @@ class BackendWorker(QThread):
         Called on the worker thread. Never touches UI thread directly.
         """
         try:
-            # Register streaming callback that emits a signal (thread-safe)
-            self.controller.set_streaming_callback(self._on_token)
+            # The streaming callback is scoped to this request and is always removed
+            # afterwards (success, exception or cancellation) by the controller.
+            if hasattr(self.controller, "streaming"):
+                stream_ctx = self.controller.streaming(self._on_token)
+            else:
+                from contextlib import contextmanager
 
-            response = self.controller.process_message(self.message)
+                @contextmanager
+                def _fallback_streaming():
+                    if hasattr(self.controller, "set_streaming_callback"):
+                        self.controller.set_streaming_callback(self._on_token)
+                    try:
+                        yield
+                    finally:
+                        if hasattr(self.controller, "set_streaming_callback"):
+                            self.controller.set_streaming_callback(None)
+
+                stream_ctx = _fallback_streaming()
+
+            with stream_ctx:
+                response = self.controller.process_message(self.message)
 
             # Retrieve the latest ExecutionRecord from this run
             records = self.controller.history.list_records()

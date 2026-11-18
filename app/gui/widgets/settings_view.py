@@ -87,10 +87,12 @@ class AddSandboxRootDialog(QDialog):
 
         self.write_chk = QCheckBox("Write Access (Allows tools to create and modify files)")
         self.write_chk.setChecked(False)
+        self._apply_capability_gate(self.write_chk, "write")
         layout.addWidget(self.write_chk)
 
         self.delete_chk = QCheckBox("Delete Access (Allows tools to remove files — High Risk)")
         self.delete_chk.setChecked(False)
+        self._apply_capability_gate(self.delete_chk, "delete")
         layout.addWidget(self.delete_chk)
 
         btn_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -98,6 +100,20 @@ class AddSandboxRootDialog(QDialog):
         btn_box.accepted.connect(self.accept)
         btn_box.rejected.connect(self.reject)
         layout.addWidget(btn_box)
+
+    @staticmethod
+    def _apply_capability_gate(checkbox: "QCheckBox", permission: str) -> None:
+        """Disable permissions that no tool can exercise yet (single source: policy rules)."""
+        from app.policy.rules import SUPPORTED_FILESYSTEM_PERMISSIONS
+
+        if not SUPPORTED_FILESYSTEM_PERMISSIONS.get(permission, False):
+            checkbox.setChecked(False)
+            checkbox.setEnabled(False)
+            checkbox.setText(checkbox.text().split(" (")[0] + " — not yet supported")
+            checkbox.setToolTip(
+                "SentinelAI's filesystem tool currently supports read and list only. "
+                "This permission will be available when the operation is implemented."
+            )
 
     @property
     def permissions(self) -> tuple[bool, bool, bool]:

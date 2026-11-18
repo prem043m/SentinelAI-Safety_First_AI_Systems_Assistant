@@ -46,6 +46,7 @@ class ContextManager:
         self.resolver = ContextResolver()
         self._artifact_counter = 0
         self.pending_confirmation: PendingConfirmation | None = None
+        self._captured: dict[int, tuple[Any, Artifact | None]] = {}
 
 
     def add_user_message(self, content: str, metadata: dict[str, Any] | None = None) -> ContextEntry | None:
@@ -53,6 +54,20 @@ class ContextManager:
 
     def add_assistant_message(self, content: str, metadata: dict[str, Any] | None = None) -> ContextEntry | None:
         return self._add(content, ContextRole.ASSISTANT, ContextSource.ASSISTANT, metadata)
+
+    def add_notice(self, content: str, metadata: dict[str, Any] | None = None) -> ContextEntry | None:
+        """Record a system notice (refusal, policy block, cancellation, confirmation prompt).
+
+        Notices stay visible in ``history()`` for auditing but are never sent back
+        to the model, so small models cannot imitate or continue them.
+        """
+        return self._add(
+            content, ContextRole.ASSISTANT, ContextSource.ASSISTANT, {**(metadata or {}), "notice": True}
+        )
+
+    def prompt_history(self) -> tuple[ContextEntry, ...]:
+        """History eligible for LLM prompts: excludes system notices."""
+        return tuple(e for e in self._entries if not e.metadata.get("notice"))
 
     def add_tool_result(
         self,
@@ -80,8 +95,15 @@ class ContextManager:
                 tool_metadata[key] = data[key]
         content = result.message
         if isinstance(data.get("content"), str):
-            content = f"{result.message}\n\n{data['content']}"
-            tool_metadata["label"] = data.get("path", "File content")
+            body = data["content"]
+            # Several tools already embed the content in their message; never duplicate it.
+            content = result.message if body and body in result.message else f"{result.message}\n\n{body}"
+            intent = str(getattr(plan, "intent", "") or "")
+            default_label = {
+                "read_clipboard": "Clipboard content",
+                "read_file": "File content",
+            }.get(intent, "Tool output")
+            tool_metadata["label"] = data.get("path", default_label)
         return self._add(content, ContextRole.TOOL, ContextSource.TOOL, tool_metadata)
 
     def capture(self, result: ExecutionResult, plan: Any) -> Artifact | None:
@@ -99,6 +121,11 @@ class ContextManager:
         if plan is None:
             logger.debug("Cannot capture artifact: plan is None.")
             return None
+        # Capturing is idempotent per result object, so add_tool_result() followed by
+        # an explicit capture() (workflows) cannot create duplicate artifacts.
+        cached = self._captured.get(id(result))
+        if cached is not None and cached[0] is result:
+            return cached[1]
 
         tool = getattr(plan, "tool", "")
         intent = getattr(plan, "intent", "")
@@ -196,25 +223,28 @@ class ContextManager:
         )
 
         self.artifact_store.save(artifact)
+        self._captured[id(result)] = (result, artifact)
+        if len(self._captured) > 256:
+            self._captured.pop(next(iter(self._captured)))
         return artifact
 
     def build_context(self, current_user_request: str | None = None) -> str:
         """Return formatted context, keeping the current request out of history."""
-        entries = self.history()
+        entries = self.prompt_history()
         if current_user_request is not None and entries and entries[-1].role is ContextRole.USER and entries[-1].content == current_user_request:
             entries = entries[:-1]
         return self._formatter.build_context(entries, current_user_request)
 
     def build_chat_prompt(self, current_user_request: str) -> str:
         """Return a full chat prompt with explicit assistant instructions."""
-        entries = self.history()
+        entries = self.prompt_history()
         if entries and entries[-1].role is ContextRole.USER and entries[-1].content == current_user_request:
             entries = entries[:-1]
         return self._formatter.build_chat_prompt(entries, current_user_request)
 
     def resolve_context(self, user_query: str) -> ResolvedContext:
         """Resolve and rank context (history and artifacts) for a user query."""
-        return self.resolver.resolve(user_query, self.history(), self.artifact_store.list_all())
+        return self.resolver.resolve(user_query, self.prompt_history(), self.artifact_store.list_all())
 
     def build_chat_prompt_resolved(self, resolved: ResolvedContext, current_user_request: str, budget: dict[str, Any] | None = None) -> str:
         """Return a full chat prompt including resolved artifacts."""
@@ -230,6 +260,7 @@ class ContextManager:
         self.artifact_store.clear()
         self._artifact_counter = 0
         self.pending_confirmation = None
+        self._captured.clear()
 
     def trim(self) -> None:
         """Apply configured window limits to the current session."""

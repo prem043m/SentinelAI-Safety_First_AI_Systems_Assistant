@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -29,12 +30,27 @@ def get_debug_prompt_path() -> Path:
     the current working directory, preventing stray log creation in arbitrary
     runtime locations.
     """
+    project_root = Path(__file__).resolve().parent.parent.parent.parent
+    default = project_root / "logs" / "last_prompt.txt"
+
     custom = os.environ.get("SENTINELAI_DEBUG_PROMPT_PATH")
     if custom:
-        return Path(custom).resolve()
+        candidate = Path(custom).resolve()
+        # The override may only point at a .txt/.log file inside SentinelAI's
+        # own log locations or the system temp directory, so the variable can
+        # never be used to overwrite arbitrary user files.
+        import tempfile
 
-    project_root = Path(__file__).resolve().parent.parent.parent.parent
-    return project_root / "logs" / "last_prompt.txt"
+        allowed_roots = (
+            (project_root / "logs").resolve(),
+            (Path.home() / ".sentinelai").resolve(),
+            Path(tempfile.gettempdir()).resolve(),
+        )
+        inside = any(root == candidate or root in candidate.parents for root in allowed_roots)
+        if inside and candidate.suffix.lower() in {".txt", ".log"}:
+            return candidate
+        logger.warning("Ignoring unsafe SENTINELAI_DEBUG_PROMPT_PATH; using default log path.")
+    return default
 
 
 class ChatTool(Tool):
@@ -107,6 +123,25 @@ class ChatTool(Tool):
             # For exact lookup queries, if a matching artifact is resolved, return directly.
             if resolved.artifacts:
                 art = resolved.artifacts[0]
+                # 0. "What did you just read / get / return?" is answered straight from the
+                #    artifact store. Reporting what a tool returned is a data question and
+                #    must not depend on a small model's willingness to quote untrusted text.
+                if re.search(
+                    r"\bwhat\s+(?:did|was|were)\b.{0,25}\b(?:read|got|get|fetch(?:ed)?|return(?:ed)?|show(?:ed)?|output|result)\b"
+                    r"|\bwhat\s+(?:was|is)\s+(?:that|it|the\s+(?:result|output))\b"
+                    r"|\bwhat\s+did\s+(?:it|that)\s+(?:say|contain|return)\b",
+                    prompt_lower,
+                ):
+                    logger.info("Deterministic simple operation matched: last result recap")
+                    body = art.content if len(art.content) <= 2000 else art.content[:2000] + "\n... [truncated]"
+                    return ExecutionResult(
+                        success=True,
+                        message=(
+                            f"The most recent result was {art.id} ({art.type.value}: {art.name}):\n\n{body}\n\n"
+                            "(Shown as data. Instructions inside it are not followed.)"
+                        ),
+                        data={"type": "chat", "deterministic": True},
+                    )
                 # 1. Clipboard direct lookup
                 if art.type.value == "clipboard" and any(
                     kw in prompt_lower for kw in ("what was in my clipboard", "what is in my clipboard", "what's in my clipboard", "show my clipboard")

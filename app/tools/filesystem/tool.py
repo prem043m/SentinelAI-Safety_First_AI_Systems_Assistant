@@ -37,6 +37,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger("SentinelAI.FilesystemTool")
 
 
+from app.policy.rules import FILESYSTEM_IMPLEMENTED_INTENTS  # noqa: E402
+
+
 class FilesystemTool(Tool):
     """Reads UTF-8 text files safely.
 
@@ -97,6 +100,58 @@ class FilesystemTool(Tool):
         assert self._authority is not None
         return self._authority.validate_path(raw_path, operation)
 
+    # Operations this tool implements. Anything else is refused rather than
+    # silently treated as a read (authorization must match the operation).
+    SUPPORTED_INTENTS = FILESYSTEM_IMPLEMENTED_INTENTS
+
+    @property
+    def workspace(self) -> Path | None:
+        """Directory that relative paths are resolved against.
+
+        Defaults to the first user-approved root. It never widens the
+        sandbox: the resolved path is still validated against approved roots.
+        """
+        explicit = getattr(self, "_workspace", None)
+        if explicit is not None:
+            return explicit
+        roots = None
+        if self._validator is not None:
+            roots = getattr(self._validator, "_roots", None) or getattr(self._validator, "roots", None)
+        elif self._authority is not None:
+            try:
+                roots = self._authority.get_roots()
+            except Exception:  # pragma: no cover - defensive
+                roots = None
+        for root in roots or ():
+            candidate = getattr(root, "path", root)
+            try:
+                return Path(candidate)
+            except TypeError:  # pragma: no cover - defensive
+                continue
+        return None
+
+    def set_workspace(self, path: str | Path | None) -> None:
+        """Set (or clear) the workspace used to resolve relative paths."""
+        self._workspace = Path(path) if path else None
+
+    @staticmethod
+    def _is_relative_request(raw_path: str) -> bool:
+        text = raw_path.strip()
+        if not text or text.startswith("~"):
+            return False
+        if text.startswith(("/", "\\")) or (len(text) > 1 and text[1] == ":"):
+            return False
+        return True
+
+    def _resolve_against_workspace(self, raw_path: str) -> str:
+        """Resolve a relative request against the workspace (not the process CWD)."""
+        if not self._is_relative_request(raw_path):
+            return raw_path
+        base = self.workspace
+        if base is None:
+            return raw_path
+        return str(base / raw_path.strip())
+
     def execute(self, plan: Plan) -> ExecutionResult:
         """Execute a filesystem request.
 
@@ -106,7 +161,15 @@ class FilesystemTool(Tool):
         Returns:
             An ``ExecutionResult``.
         """
-        raw_path: str = plan.parameters.get("path", "")
+        if plan.intent not in self.SUPPORTED_INTENTS:
+            logger.warning("Rejected unsupported filesystem intent '%s'", plan.intent)
+            return ExecutionResult(
+                success=False,
+                message=f"Unsupported filesystem operation '{plan.intent}'.",
+            )
+
+        requested_path: str = plan.parameters.get("path", "")
+        raw_path = self._resolve_against_workspace(requested_path)
 
         # ── 1. Path validation ────────────────────────────────────
         try:
@@ -119,15 +182,21 @@ class FilesystemTool(Tool):
                 raw_path,
                 exc.reason,
             )
+            message = exc.reason
+            if raw_path != requested_path:
+                message = (
+                    f"{exc.reason} (relative path '{requested_path}' was resolved against "
+                    f"the workspace '{self.workspace}'; use an absolute path or add the "
+                    f"folder as an approved root.)"
+                )
             return ExecutionResult(
                 success=False,
-                message=exc.reason,
+                message=message,
             )
 
         if plan.intent == "list_directory":
             return self._list_directory(validated.canonical, plan.parameters, validated.original)
-        else:
-            return self._read_file(validated.canonical, validated.original)
+        return self._read_file(validated.canonical, validated.original)
 
     def _list_directory(self, directory: Path, parameters: dict, original_path: str) -> ExecutionResult:
         if not directory.is_dir():
@@ -150,7 +219,7 @@ class FilesystemTool(Tool):
                 if not show_hidden and item.name.startswith("."):
                     continue
 
-                if filter_ext and not item.is_dir() and item.suffix != filter_ext:
+                if filter_ext and not item.is_dir() and item.suffix.lower() != str(filter_ext).lower():
                     continue
 
                 try:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import logging
 from dataclasses import replace
 from pathlib import Path
@@ -110,14 +111,31 @@ class ApplicationDatabase:
                         application = Application.from_dict(item)
                         self._applications[application.id] = application
                     return self.all()
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, ValueError, TypeError, AttributeError) as exc:
+                # json.JSONDecodeError is a ValueError. Malformed records raise
+                # ValueError/TypeError/AttributeError from Application.from_dict.
                 logger.warning("Could not read applications database from '%s': %s", self._file_path, exc)
+                self._applications.clear()
+                self._quarantine_corrupt_file()
 
         for application in self._seed:
             self._applications[application.id] = application
 
         self.save()
         return self.all()
+
+    def _quarantine_corrupt_file(self) -> None:
+        """Move an unreadable database aside so seeding does not destroy evidence."""
+        if self._file_path is None:
+            return
+        try:
+            if self._file_path.exists():
+                target = self._file_path.with_name(
+                    f"{self._file_path.name}.corrupt-{int(time.time())}"
+                )
+                self._file_path.replace(target)
+        except OSError as exc:  # pragma: no cover - best effort
+            logger.warning("Could not quarantine corrupt applications database: %s", exc)
 
     def save(self) -> None:
         """Persist the current database state to disk when enabled."""
@@ -194,6 +212,13 @@ class ApplicationDatabase:
         return None
 
     def _merge(self, existing: Application, incoming: Application) -> Application:
+        # Trust boundary: discovery must never alter an approved record.
+        # A scanned (unapproved) entry whose name matches an approved
+        # application must not replace its executable path, aliases,
+        # fallbacks, source, or approval. Only freshness metadata moves.
+        if existing.approved and not incoming.approved:
+            return replace(existing, last_seen=max(existing.last_seen, incoming.last_seen))
+
         aliases = self._merge_aliases(existing.aliases, incoming.aliases)
         metadata = dict(existing.metadata)
         metadata.update(dict(incoming.metadata))

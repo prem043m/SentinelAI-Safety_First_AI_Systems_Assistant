@@ -271,6 +271,20 @@ class SandboxConfig:
         against BLOCKED_PATTERNS so that paths like C:\\Windows\\System32
         are also rejected (Windows is an ancestor within the first 2 parts).
         """
+        # Whole drives / filesystem roots and the entire home directory are far
+        # too broad to approve: they would expose every credential file beneath.
+        if resolved.parent == resolved or str(resolved) == resolved.anchor:
+            raise SandboxValidationError(
+                f"'{original}' is a drive or filesystem root and cannot be approved. Choose a specific folder."
+            )
+        try:
+            if resolved == Path.home().resolve():
+                raise SandboxValidationError(
+                    f"'{original}' is your entire home directory and cannot be approved. Choose a specific folder."
+                )
+        except RuntimeError:  # pragma: no cover - home cannot be determined
+            pass
+
         parts = resolved.parts
         parts_lower = [p.lower() for p in parts]
 

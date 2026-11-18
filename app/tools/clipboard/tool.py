@@ -112,39 +112,45 @@ def _read_clipboard_text() -> str | None:
         u32.CloseClipboard()
 
 
-def _write_clipboard_text(text: str) -> None:
+def _write_clipboard_text(text: str) -> bool:
     """Write Unicode text to the Windows clipboard using ctypes.
 
     Args:
         text: Plain text string to write.
 
+    Returns:
+        True if the write succeeded.
+
     Raises:
         OSError: If any clipboard API call fails.
     """
     u32, k32 = _ensure_windows_clipboard()
+    # Build the global buffer BEFORE touching the clipboard: if allocation fails,
+    # the user's existing clipboard contents must survive untouched.
+    encoded = text.encode("utf-16-le") + b"\x00\x00"
+    h_mem = k32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
+    if not h_mem:
+        raise OSError("GlobalAlloc failed.")
+    ptr = k32.GlobalLock(h_mem)
+    if not ptr:
+        k32.GlobalFree(h_mem)
+        raise OSError("GlobalLock failed.")
+    try:
+        ctypes.memmove(ptr, encoded, len(encoded))
+    finally:
+        k32.GlobalUnlock(h_mem)
+
     if not u32.OpenClipboard(None):
+        k32.GlobalFree(h_mem)
         raise OSError("Failed to open clipboard.")
     try:
         u32.EmptyClipboard()
-        # Encode as UTF-16-LE with null terminator, allocate global memory
-        encoded = text.encode("utf-16-le") + b"\x00\x00"
-        h_mem = k32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
-        if not h_mem:
-            raise OSError("GlobalAlloc failed.")
-        ptr = k32.GlobalLock(h_mem)
-        if not ptr:
-            k32.GlobalFree(h_mem)
-            raise OSError("GlobalLock failed.")
-        try:
-            ctypes.memmove(ptr, encoded, len(encoded))
-        finally:
-            k32.GlobalUnlock(h_mem)
-        result = u32.SetClipboardData(CF_UNICODETEXT, h_mem)
-        if not result:
+        if not u32.SetClipboardData(CF_UNICODETEXT, h_mem):
             k32.GlobalFree(h_mem)
             raise OSError("SetClipboardData failed.")
     finally:
         u32.CloseClipboard()
+    return True
 
 
 

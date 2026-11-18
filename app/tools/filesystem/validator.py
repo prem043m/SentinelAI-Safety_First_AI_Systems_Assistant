@@ -231,6 +231,11 @@ class PathValidator:
             raise PathValidationError(
                 f"Path '{stripped}' targets a restricted system directory."
             )
+        if self.is_sensitive_path(relative):
+            logger.warning("Path validation failed: '%s' is a sensitive file.", canonical)
+            raise PathValidationError(
+                f"Path '{stripped}' looks like a credentials/secrets file and is not accessible."
+            )
 
         # 5. Reparse-point containment check (A2).
         #    Walk each existing directory component of the relative path
@@ -257,6 +262,27 @@ class PathValidator:
             original=stripped,
         )
 
+
+    _SENSITIVE_DIR_NAMES = frozenset({".ssh", ".aws", ".gnupg", ".kube", ".azure", ".docker"})
+    _SENSITIVE_FILE_PATTERNS = (
+        ".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "*.kdbx", "*.ppk",
+        "id_rsa*", "id_ed25519*", "id_ecdsa*", ".netrc", ".npmrc", ".pypirc",
+        "credentials", "credentials.json", "secrets.json", "secrets.yml", "secrets.yaml",
+    )
+
+    @classmethod
+    def is_sensitive_path(cls, path: Path) -> bool:
+        """True for files that commonly hold credentials, keys or tokens.
+
+        An approved root does not make secrets inside it safe to hand to an LLM.
+        """
+        from fnmatch import fnmatch
+
+        parts_lower = [part.lower() for part in path.parts]
+        if any(part in cls._SENSITIVE_DIR_NAMES for part in parts_lower):
+            return True
+        name = path.name.lower()
+        return any(fnmatch(name, pattern) for pattern in cls._SENSITIVE_FILE_PATTERNS)
 
     def _contains_blocked_pattern(self, path: Path) -> bool:
         """Check if any path component matches a blocked pattern."""
