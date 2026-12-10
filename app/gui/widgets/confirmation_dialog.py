@@ -9,7 +9,7 @@ Strictly adheres to SentinelAI architecture:
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -74,7 +74,8 @@ class ConfirmationBanner(QFrame):
         op_lbl.setStyleSheet(f"color: {Theme.TEXT_PRIMARY}; font-size: 13px;")
         layout.addWidget(op_lbl)
 
-        desc_lbl = QLabel("SentinelAI policy requires explicit user confirmation before this tool operation can be executed.")
+        desc_lbl = QLabel(self._format_details_text(self.prompt_message))
+        desc_lbl.setTextFormat(Qt.PlainText)
         desc_lbl.setStyleSheet(f"color: {Theme.TEXT_SECONDARY}; font-size: 11px;")
         desc_lbl.setWordWrap(True)
         layout.addWidget(desc_lbl)
@@ -96,6 +97,15 @@ class ConfirmationBanner(QFrame):
         btn_layout.addWidget(self.approve_btn)
 
         layout.addLayout(btn_layout)
+
+    @staticmethod
+    def _format_details_text(raw_message: str) -> str:
+        lines = (raw_message or "").splitlines()
+        cleaned = [line for line in lines if line.strip().lower() != "continue? [yes/no]"]
+        text = "\n".join(cleaned).strip()
+        if not text:
+            return "SentinelAI policy requires explicit user confirmation before this tool operation can be executed."
+        return text
 
     def _on_approve(self) -> None:
         self.approve_btn.setEnabled(False)

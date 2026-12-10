@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+from PySide6.QtWidgets import QLabel
+
 from app.gui.controllers.gui_controller import GuiController
 from app.gui.state import AppState
 from app.gui.views.main_window import MainWindow
 from app.gui.widgets.chat_area import MessageCard
 from app.gui.widgets.confirmation_dialog import ConfirmationBanner
+from app.models.plan import Plan
+from app.policy.confirmation import format_confirmation_message
 
 
 def _make_window(monkeypatch) -> tuple[MainWindow, MagicMock]:
@@ -69,3 +73,14 @@ def test_approve_starts_new_bubble_below_banner(qapp, monkeypatch) -> None:
     assert banner_idx >= 0
     assert card_idx > banner_idx
     win.close()
+
+
+def test_banner_renders_target_and_consequence(qapp) -> None:
+    plan = Plan(intent="write_clipboard", tool="clipboard", parameters={"text": "hello"})
+    msg = format_confirmation_message(plan, "MEDIUM")
+    banner = ConfirmationBanner("write_clipboard", "MEDIUM", msg)
+
+    labels_text = "\n".join(lbl.text() for lbl in banner.findChildren(QLabel))
+    assert "Target: System Clipboard" in labels_text
+    assert "Consequence:" in labels_text
+    assert "Continue? [yes/no]" not in labels_text
