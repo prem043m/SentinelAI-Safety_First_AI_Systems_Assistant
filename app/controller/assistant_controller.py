@@ -405,8 +405,13 @@ class AssistantController:
                     self._was_last_request_streamed = True
 
                 if result is not None:
-                    success = result.success
-                    outcome = "SUCCESS" if result.success else "FAILED"
+                    result_data = getattr(result, "data", None) or {}
+                    if isinstance(result_data, dict) and result_data.get("cancelled"):
+                        success = False
+                        outcome = "CANCELLED"
+                    else:
+                        success = result.success
+                        outcome = "SUCCESS" if result.success else "FAILED"
                     response = result.message if result.message is not None else ""
                 else:
                     success = False
@@ -418,7 +423,7 @@ class AssistantController:
                     # Workflow steps were already recorded individually by the WorkflowExecutor;
                     # the synthesized summary result must not create a second, bogus artifact.
                     is_workflow_summary = bool((getattr(result, "data", None) or {}).get("is_workflow"))
-                    if result is not None and not is_workflow_summary:
+                    if result is not None and not is_workflow_summary and outcome != "CANCELLED":
                         self.context_manager.add_tool_result(result, plan)
 
                 # History keeps the real reply; the pending-confirmation reminder is a
@@ -431,7 +436,10 @@ class AssistantController:
                     )
 
                 with timer_scope("context_entry"):
-                    self.context_manager.add_assistant_message(stored_response)
+                    if outcome == "CANCELLED":
+                        self.context_manager.add_notice(stored_response)
+                    else:
+                        self.context_manager.add_assistant_message(stored_response)
 
                 return response
 
