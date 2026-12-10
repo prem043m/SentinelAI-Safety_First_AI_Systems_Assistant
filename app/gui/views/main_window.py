@@ -140,7 +140,7 @@ class MainWindow(QMainWindow):
         self.composer.stop_requested.connect(self.controller.request_stop)
 
         # Confirmation Banner -> Controller
-        self.chat_area.approval_submitted.connect(self.controller.approve_confirmation)
+        self.chat_area.approval_submitted.connect(self._handle_approval)
         self.chat_area.cancellation_submitted.connect(self.controller.cancel_confirmation)
 
         # Workflow View -> Controller
@@ -169,7 +169,15 @@ class MainWindow(QMainWindow):
         self.chat_area.start_streaming_assistant_message()
         success = self.controller.submit_message(text)
         if not success:
+            self.chat_area.discard_active_assistant_card()
+            self.chat_area.discard_last_user_message()
             logger.warning("Submission rejected by controller")
+
+    def _handle_approval(self) -> None:
+        """Start a fresh assistant card below the banner and submit approval."""
+        self.chat_area.start_streaming_assistant_message()
+        if not self.controller.approve_confirmation():
+            self.chat_area.discard_active_assistant_card()
 
     def _handle_clear_session(self) -> None:
         self.controller.clear_session()
@@ -219,6 +227,7 @@ class MainWindow(QMainWindow):
                 self.workflow_view.update_workflow(wf_res)
 
     def _on_confirmation_requested(self, intent: str, risk: str, message: str) -> None:
+        self.chat_area.discard_active_assistant_card()
         self.chat_area.show_confirmation_banner(intent, risk, message)
 
     def closeEvent(self, event: QCloseEvent) -> None:

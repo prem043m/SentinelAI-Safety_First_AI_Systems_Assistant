@@ -86,6 +86,7 @@ class ChatArea(QScrollArea):
         self.setWidget(self._container)
         self._active_assistant_card: MessageCard | None = None
         self._active_confirmation_banner: ConfirmationBanner | None = None
+        self._last_user_row: QWidget | None = None
 
     def add_user_message(self, text: str) -> None:
         """Add a user message card right-aligned."""
@@ -98,6 +99,7 @@ class ChatArea(QScrollArea):
         card.setMaximumWidth(750)
         row_layout.addWidget(card, 3)
 
+        self._last_user_row = row
         self._insert_widget(row)
         self._scroll_to_bottom()
 
@@ -115,6 +117,30 @@ class ChatArea(QScrollArea):
         self._active_assistant_card = card
         self._insert_widget(row)
         self._scroll_to_bottom()
+
+    def discard_active_assistant_card(self) -> None:
+        """Remove an unused active assistant card from the conversation layout."""
+        card = self._active_assistant_card
+        self._active_assistant_card = None
+        if card is None:
+            return
+        row = card.parentWidget()
+        if row is not None and row is not self._container:
+            self._remove_row(row)
+        else:
+            self._remove_row(card)
+
+    def discard_last_user_message(self) -> None:
+        """Remove the most recently added user message row (used when submit is rejected)."""
+        row = self._last_user_row
+        self._last_user_row = None
+        if row is not None:
+            self._remove_row(row)
+
+    def _remove_row(self, widget: QWidget) -> None:
+        self._layout.removeWidget(widget)
+        widget.setParent(None)
+        widget.deleteLater()
 
     def append_stream_token(self, token: str) -> None:
         """Append a streamed token to the active assistant card."""
@@ -186,6 +212,7 @@ class ChatArea(QScrollArea):
                 item.widget().deleteLater()
         self._active_assistant_card = None
         self._active_confirmation_banner = None
+        self._last_user_row = None
 
     def _insert_widget(self, widget: QWidget) -> None:
         # Insert above the bottom stretch spacer
