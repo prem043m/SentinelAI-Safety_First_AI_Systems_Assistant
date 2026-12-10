@@ -243,6 +243,9 @@ class ChatTool(Tool):
                             break
                         self._streaming_callback(token)
                         chunks.append(token)
+                    if not was_cancelled and self._cancel_checker and self._cancel_checker():
+                        logger.info("LLM streaming cancelled by user request.")
+                        was_cancelled = True
                     response = "".join(chunks)
                     if was_cancelled:
                         response += ("\n\n[Generation stopped by user]" if chunks else "[Generation stopped by user]")
