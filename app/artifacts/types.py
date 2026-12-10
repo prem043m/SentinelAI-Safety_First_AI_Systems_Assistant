@@ -17,3 +17,4 @@ class ArtifactType(str, Enum):
     TERMINAL = "terminal"
     IMAGE = "image"
     DOCUMENT = "document"
+    CLIPBOARD = "clipboard"

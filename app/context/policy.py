@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from app.config.settings import MAX_CONTENT_CHARACTERS
 from app.context.models import ContextRole, ContextSource
 
 
@@ -17,7 +18,7 @@ class ContextPolicy:
     secret disclosure, binary data, stack traces, and noisy debug output.
     """
 
-    max_content_characters: int = 10_000
+    max_content_characters: int = MAX_CONTENT_CHARACTERS
 
     _SENSITIVE_KEYS = frozenset({"password", "secret", "token", "api_key", "apikey", "credential"})
     _SENSITIVE_PATTERN = re.compile(

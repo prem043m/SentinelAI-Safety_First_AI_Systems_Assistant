@@ -1,0 +1,307 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3382.346333333333 1382.7" width="3382.346333333333" height="1382.7" style="--bg:#18181B;--fg:#F4F4F5;--line:#71717A;--muted:#A1A1AA;--surface:#27272A;--border:#3F3F46;background:var(--bg)">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+  text { font-family: 'Inter', system-ui, sans-serif; }
+  svg {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          var(--fg);
+    --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) 60%, var(--bg)));
+    --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) 40%, var(--bg)));
+    --_text-faint:    color-mix(in srgb, var(--fg) 25%, var(--bg));
+    --_line:          var(--line, color-mix(in srgb, var(--fg) 50%, var(--bg)));
+    --_arrow:         var(--accent, color-mix(in srgb, var(--fg) 85%, var(--bg)));
+    --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) 3%, var(--bg)));
+    --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) 20%, var(--bg)));
+    --_group-fill:    var(--bg);
+    --_group-hdr:     color-mix(in srgb, var(--fg) 5%, var(--bg));
+    --_inner-stroke:  color-mix(in srgb, var(--fg) 12%, var(--bg));
+    --_key-badge:     color-mix(in srgb, var(--fg) 10%, var(--bg));
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g class="subgraph" data-id="UntrustedZone" data-label="UNTRUSTED ZONE (External &amp; Model Input)">
+  <rect x="2111.831333333333" y="686.5" width="783.679" height="96.9" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="2111.831333333333" y="686.5" width="783.679" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="2123.831333333333" y="700.5" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">UNTRUSTED ZONE (External &amp; Model Input)</text>
+</g>
+<g class="subgraph" data-id="BoundaryValidation" data-label="BOUNDARY VALIDATION &amp; INGESTION">
+  <rect x="2218.242166666667" y="911.6999999999999" width="768.8589999999999" height="96.9" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="2218.242166666667" y="911.6999999999999" width="768.8589999999999" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="2230.242166666667" y="925.6999999999999" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">BOUNDARY VALIDATION &amp; INGESTION</text>
+</g>
+<g class="subgraph" data-id="TrustedController" data-label="TRUSTED CORE CONTROLLER">
+  <rect x="2184.859283333333" y="70" width="399.05083333333323" height="556.5" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="2184.859283333333" y="70" width="399.05083333333323" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="2196.859283333333" y="84" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">TRUSTED CORE CONTROLLER</text>
+</g>
+<g class="subgraph" data-id="SecurityAuthorities" data-label="INDEPENDENT SECURITY AUTHORITIES">
+  <rect x="399.31" y="509.3" width="1346.0234999999998" height="181.8" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="399.31" y="509.3" width="1346.0234999999998" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="411.31" y="523.3" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">INDEPENDENT SECURITY AUTHORITIES</text>
+</g>
+<g class="subgraph" data-id="ExecutionLayer" data-label="CONTROLLED EXECUTION LAYER">
+  <rect x="1028.6576666666665" y="831.4" width="910.4336666666667" height="274.1" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="1028.6576666666665" y="831.4" width="910.4336666666667" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="1040.6576666666665" y="845.4" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">CONTROLLED EXECUTION LAYER</text>
+</g>
+<g class="subgraph" data-id="HostSystem" data-label="HOST OPERATING SYSTEM &amp; STORAGE">
+  <rect x="1064.3446666666669" y="1245.8" width="936.6209999999999" height="96.9" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="1064.3446666666669" y="1245.8" width="936.6209999999999" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="1076.3446666666669" y="1259.8" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">HOST OPERATING SYSTEM &amp; STORAGE</text>
+</g>
+<polyline class="edge" data-from="UI" data-to="GUI" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="2771.467833333333,767.4 2771.467833333333,893.6999999999999 2819.6345,893.6999999999999 2819.6345,955.6999999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="GUI" data-to="AC" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="2857.501166666667,992.5999999999999 2857.501166666667,1026.6 3231.178333333333,1026.6 3231.178333333333,52 2304.9019500000004,52 2304.90195,114" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="AC" data-to="LLM" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="2263.2848833333333,150.9 2263.2848833333333,174.9 2235.6720333333333,174.9 2235.6720333333333,668.5 2258.474333333333,668.5 2258.474333333333,730.5" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="LLM" data-to="RP" data-style="dotted" data-arrow-start="false" data-arrow-end="true" data-label="Raw Text String (Untrusted)" points="2258.474333333333,767.4 2258.474333333333,825.4 2332.9843333333333,825.4 2332.9843333333333,893.6999999999999 2359.327666666667,893.6999999999999 2359.327666666667,955.6999999999999" fill="none" stroke="var(--_line)" stroke-width="1" stroke-dasharray="4 4" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="RP" data-to="AC" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Candidate Plan" points="2359.327666666667,992.5999999999999 2359.327666666667,1038.6 3282.678333333333,1038.6 3282.678333333333,40 2252.880616666667,40 2252.880616666667,114" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="CONF" data-to="GUI" data-style="dotted" data-arrow-start="false" data-arrow-end="true" data-label="Requires User Approval" points="2433.5621166666665,600.35 2433.562116666667,656.5 3144.1186666666663,656.5 3144.1186666666663,893.6999999999999 2895.3678333333337,893.6999999999999 2895.3678333333332,955.6999999999999" fill="none" stroke="var(--_line)" stroke-width="1" stroke-dasharray="4 4" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="AC" data-to="TE" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Authorized Plan" points="2232.0720833333335,150.9 2232.0720833333335,162.9 2213.565633333333,162.9 2213.5656333333336,668.5 2041.7433333333333,668.5 2041.7433333333333,789.4 1634.7051666666664,789.4 1634.7051666666662,875.4" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="WF" data-to="TE" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Authorized Step Plan" points="2296.9643666666666,304.1 2296.9643666666666,316.1 2288.2141166666665,316.1 2288.214116666667,668.5 2978.010333333333,668.5 2978.010333333333,801.4 1675.8584999999998,801.4 1675.8584999999996,875.4" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="FT" data-to="ARCHON" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Validate Canonical Path" points="1746.142333333333,1089.5 1746.142333333333,1159.5 2001.6193333333333,1159.5 2001.6193333333333,813.4 1927.109333333333,813.4 1927.109333333333,491.3 1559.4174999999998,491.3 1559.4174999999998,563.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="PV" data-to="FT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="ValidatedPath or Reject" points="1559.4174999999998,675.0999999999999 1559.4175,733.1 1380.3675,733.1 1380.3675,777.4 1427.6236666666666,777.4 1427.6236666666664,1040.6 1702.0249999999996,1040.6 1702.0249999999996,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="FT" data-to="FS" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Safe Read / List" points="1702.0249999999996,1089.5 1702.0249999999996,1159.5 1721.1487499999998,1159.5 1721.1487499999998,1227.8 1865.0671666666665,1227.8 1865.0671666666665,1289.8" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="TT" data-to="CP" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Validate Executable &amp; Argv" points="1395.1529999999998,1089.5 1395.1529999999996,1159.5 108.5,1159.5 108.5,467.3 1253.8294999999998,467.3 1253.8294999999998,563.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="CP" data-to="TT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Safe Executable + Args" points="1253.8294999999998,600.3499999999999 1253.8294999999998,745.1 1162.0535,745.1 1162.0535,789.4 1385.6233333333332,789.4 1385.623333333333,1016.5999999999999 1395.1529999999998,1016.5999999999999 1395.1529999999998,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="TT" data-to="OS_PROC" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="subprocess.run(shell=False)" points="1435.3183333333332,1089.5 1435.318333333333,1159.5 1442.7983333333332,1159.5 1442.7983333333332,1289.8" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="BT" data-to="UV" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Validate URL &amp; Scheme" points="1084.8229999999999,1089.5 1084.8229999999996,1123.5 389.30999999999995,1123.5 389.30999999999995,491.3 554.8449999999998,491.3 554.8449999999998,563.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="UV" data-to="BT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Safe HTTP(S) URL" points="554.845,600.3499999999999 554.845,769.1 583.46525,769.1 583.46525,813.4 1075.293333333333,813.4 1075.293333333333,992.5999999999999 1084.8229999999999,992.5999999999999 1084.8229999999999,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="BT" data-to="OS_BROWSER" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="webbrowser.open()" points="1124.988333333333,1089.5 1124.988333333333,1147.5 1124.389333333333,1147.5 1124.389333333333,1227.8 1162.4521666666665,1227.8 1162.4521666666665,1289.8" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="AT" data-to="AR" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Lookup Approved Binary" points="1237.7649999999996,1089.5 1237.7649999999996,1135.5 253.17200000000003,1135.5 253.17200000000003,479.3 894.8894999999998,479.3 894.8894999999999,563.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="AR" data-to="AT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Approved Application" points="894.8895,600.3499999999999 894.8895,801.4 1228.235333333333,801.4 1228.235333333333,1004.5999999999999 1237.7649999999996,1004.5999999999999 1237.7649999999996,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="AT" data-to="OS_PROC" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="subprocess.Popen(shell=False)" points="1282.3763333333332,1089.5 1282.376333333333,1147.5 1274.8963333333331,1147.5 1274.8963333333331,1227.8 1357.6789999999999,1227.8 1357.6789999999996,1289.8" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="CT" data-to="OS_CLIP" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Ctypes Win32" points="1566.6956666666665,1089.5 1566.6956666666663,1159.5 1570.0599999999997,1159.5 1570.0599999999997,1227.8 1636.5431666666666,1227.8 1636.5431666666664,1289.8" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="AC" data-to="PE" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Evaluate Plan" points="2325.7104833333333,150.9 2325.7104833333333,162.9 2463.049033333333,162.9 2463.049033333333,384.4 2471.7992833333333,384.4 2471.7992833333333,420.4" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="PE" data-to="CONF" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Conditional Confirmation" points="2433.5621166666665,457.29999999999995 2433.5621166666665,563.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="AC" data-to="WF" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Workflow Plan" points="2294.497683333333,150.9 2294.497683333333,174.9 2322.1105333333335,174.9 2322.1105333333335,267.2" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="WF" data-to="PE" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="Step Policy Check" points="2347.2567,304.1 2347.2567,316.1 2375.66595,316.1 2375.66595,384.4 2395.3249499999997,384.4 2395.3249499999997,420.4" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ARCHON" data-to="PV" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="1559.4174999999998,600.35 1559.4174999999998,638.2" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="TE" data-to="FT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="filesystem" points="1681.7375476190473,912.3 1681.7375476190473,936.3 1755.672,936.3 1755.672,992.5999999999999 1746.1423333333332,992.5999999999999 1746.1423333333332,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="TE" data-to="TT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="terminal" points="1664.1004047619044,912.3 1664.1004047619044,948.3 1692.694,948.3 1692.694,1016.5999999999999 1435.3183333333332,1016.5999999999999 1435.3183333333332,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="TE" data-to="BT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="browser" points="1611.1889761904758,912.3 1611.1889761904758,924.3 1464.1236666666664,924.3 1464.1236666666664,992.5999999999999 1124.9883333333332,992.5999999999999 1124.9883333333332,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="TE" data-to="CT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="clipboard" points="1628.8261190476187,912.3 1628.8261190476187,936.3 1557.1659999999997,936.3 1557.1659999999997,1028.6 1566.6956666666665,1028.6 1566.6956666666665,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="TE" data-to="AT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="application" points="1646.4632619047616,912.3 1646.4632619047616,948.3 1626.9599999999998,948.3 1626.9599999999998,1004.5999999999999 1282.3763333333332,1004.5999999999999 1282.3763333333332,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="TE" data-to="ChatT" data-style="solid" data-arrow-start="false" data-arrow-end="true" data-label="llm" points="1699.3746904761902,912.3 1699.3746904761902,924.3 1875.4403333333332,924.3 1875.4403333333332,1052.6" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<g class="edge-label" data-from="LLM" data-to="RP" data-label="Raw Text String (Untrusted)">
+  <rect x="2259.9843333333333" y="832.4" width="145.36" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="2332.664333333333" y="847.55" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Raw Text String (Untrusted)</text>
+</g>
+<g class="edge-label" data-from="RP" data-to="AC" data-label="Candidate Plan">
+  <rect x="3238.178333333333" y="989.3" width="88.33600000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="3282.346333333333" y="1004.4499999999999" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Candidate Plan</text>
+</g>
+<g class="edge-label" data-from="CONF" data-to="GUI" data-label="Requires User Approval">
+  <rect x="3077.6186666666663" y="856.4" width="132.886" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="3144.0616666666665" y="871.55" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Requires User Approval</text>
+</g>
+<g class="edge-label" data-from="AC" data-to="TE" data-label="Authorized Plan">
+  <rect x="1994.7433333333333" y="752.1" width="93.08800000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="2041.2873333333334" y="767.25" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Authorized Plan</text>
+</g>
+<g class="edge-label" data-from="WF" data-to="TE" data-label="Authorized Step Plan">
+  <rect x="2919.510333333333" y="764.1" width="116.25400000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="2977.637333333333" y="779.25" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Authorized Step Plan</text>
+</g>
+<g class="edge-label" data-from="FT" data-to="ARCHON" data-label="Validate Canonical Path">
+  <rect x="1862.6093333333329" y="752.1" width="128.13400000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1926.6763333333329" y="767.25" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Validate Canonical Path</text>
+</g>
+<g class="edge-label" data-from="PV" data-to="FT" data-label="ValidatedPath or Reject">
+  <rect x="1316.8674999999998" y="740.0999999999999" width="126.946" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1380.3404999999998" y="755.2499999999999" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">ValidatedPath or Reject</text>
+</g>
+<g class="edge-label" data-from="FT" data-to="FS" data-label="Safe Read / List">
+  <rect x="1675.6487499999998" y="1166.5" width="90.11800000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1720.7077499999998" y="1181.65" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Safe Read / List</text>
+</g>
+<g class="edge-label" data-from="TT" data-to="CP" data-label="Validate Executable &amp; Argv">
+  <rect x="36" y="1122.2" width="144.17200000000003" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="108.08600000000001" y="1137.3500000000001" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Validate Executable &amp; Argv</text>
+</g>
+<g class="edge-label" data-from="CP" data-to="TT" data-label="Safe Executable + Args">
+  <rect x="1098.0535" y="752.0999999999999" width="127.54" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1161.8235" y="767.2499999999999" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Safe Executable + Args</text>
+</g>
+<g class="edge-label" data-from="TT" data-to="OS_PROC" data-label="subprocess.run(shell=False)">
+  <rect x="1364.2983333333332" y="1166.5" width="156.64599999999996" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1442.621333333333" y="1181.65" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">subprocess.run(shell=False)</text>
+</g>
+<g class="edge-label" data-from="BT" data-to="UV" data-label="Validate URL &amp; Scheme">
+  <rect x="325.80999999999995" y="1086.2" width="126.35200000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="388.98599999999993" y="1101.3500000000001" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Validate URL &amp; Scheme</text>
+</g>
+<g class="edge-label" data-from="UV" data-to="BT" data-label="Safe HTTP(S) URL">
+  <rect x="530.46525" y="776.0999999999999" width="105.56199999999998" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="583.2462499999999" y="791.2499999999999" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Safe HTTP(S) URL</text>
+</g>
+<g class="edge-label" data-from="BT" data-to="OS_BROWSER" data-label="webbrowser.open()">
+  <rect x="1069.389333333333" y="1166.5" width="109.12600000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1123.9523333333332" y="1181.65" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">webbrowser.open()</text>
+</g>
+<g class="edge-label" data-from="AT" data-to="AR" data-label="Lookup Approved Binary">
+  <rect x="184.17200000000003" y="1098.2" width="137.638" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="252.99100000000004" y="1113.3500000000001" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Lookup Approved Binary</text>
+</g>
+<g class="edge-label" data-from="AR" data-to="AT" data-label="Approved Application">
+  <rect x="834.8895" y="764.0999999999999" width="119.22400000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="894.5015" y="779.2499999999999" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Approved Application</text>
+</g>
+<g class="edge-label" data-from="AT" data-to="OS_PROC" data-label="subprocess.Popen(shell=False)">
+  <rect x="1189.3963333333334" y="1166.5" width="170.902" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1274.8473333333334" y="1181.65" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">subprocess.Popen(shell=False)</text>
+</g>
+<g class="edge-label" data-from="CT" data-to="OS_CLIP" data-label="Ctypes Win32">
+  <rect x="1529.06" y="1166.5" width="81.80200000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1569.961" y="1181.65" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Ctypes Win32</text>
+</g>
+<g class="edge-label" data-from="AC" data-to="PE" data-label="Evaluate Plan">
+  <rect x="2421.549033333333" y="270.5" width="82.39600000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="2462.747033333333" y="285.65" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Evaluate Plan</text>
+</g>
+<g class="edge-label" data-from="PE" data-to="CONF" data-label="Conditional Confirmation">
+  <rect x="2368.5621166666665" y="500.29999999999995" width="129.916" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="2433.5201166666666" y="515.4499999999999" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Conditional Confirmation</text>
+</g>
+<g class="edge-label" data-from="AC" data-to="WF" data-label="Workflow Plan">
+  <rect x="2279.6105333333335" y="193.9" width="84.17800000000003" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="2321.6995333333334" y="209.05" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Workflow Plan</text>
+</g>
+<g class="edge-label" data-from="WF" data-to="PE" data-label="Step Policy Check">
+  <rect x="2323.66595" y="347.1" width="103.18600000000002" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="2375.25895" y="362.25" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">Step Policy Check</text>
+</g>
+<g class="edge-label" data-from="TE" data-to="FT" data-label="filesystem">
+  <rect x="1723.672" y="955.3000000000001" width="63.982000000000006" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1755.663" y="970.45" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">filesystem</text>
+</g>
+<g class="edge-label" data-from="TE" data-to="TT" data-label="terminal">
+  <rect x="1665.194" y="955.3000000000001" width="54.47800000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1692.433" y="970.45" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">terminal</text>
+</g>
+<g class="edge-label" data-from="TE" data-to="BT" data-label="browser">
+  <rect x="1434.6236666666666" y="955.3000000000001" width="58.042" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1463.6446666666666" y="970.45" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">browser</text>
+</g>
+<g class="edge-label" data-from="TE" data-to="CT" data-label="clipboard">
+  <rect x="1525.666" y="955.3000000000001" width="62.794" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1557.0629999999999" y="970.45" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">clipboard</text>
+</g>
+<g class="edge-label" data-from="TE" data-to="AT" data-label="application">
+  <rect x="1592.4599999999998" y="955.3000000000001" width="68.73400000000001" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1626.8269999999998" y="970.45" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">application</text>
+</g>
+<g class="edge-label" data-from="TE" data-to="ChatT" data-label="llm">
+  <rect x="1860.4403333333332" y="955.3000000000001" width="29.53" height="30.3" rx="2" ry="2" fill="var(--bg)" stroke="var(--_inner-stroke)" stroke-width="1" />
+  <text x="1875.2053333333333" y="970.45" text-anchor="middle" font-size="11" font-weight="400" fill="var(--_text-sec)" dy="3.8499999999999996">llm</text>
+</g>
+<g class="node" data-id="UI" data-label="User Input / Natural Language" data-shape="rectangle">
+  <rect x="2663.425333333333" y="730.5" width="216.085" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2771.467833333333" y="748.95" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">User Input / Natural Language</text>
+</g>
+<g class="node" data-id="ExtNet" data-label="External Network / Web Pages" data-shape="rectangle">
+  <rect x="2417.117333333333" y="730.5" width="218.308" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2526.271333333333" y="748.95" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">External Network / Web Pages</text>
+</g>
+<g class="node" data-id="LLM" data-label="Ollama Local LLM (Generative Model)" data-shape="rectangle">
+  <rect x="2127.831333333333" y="730.5" width="261.28599999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2258.474333333333" y="748.95" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Ollama Local LLM (Generative Model)</text>
+</g>
+<g class="node" data-id="GUI" data-label="GuiController / BackendWorker" data-shape="rectangle">
+  <rect x="2743.9011666666665" y="955.6999999999999" width="227.20000000000002" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2857.5011666666664" y="974.15" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">GuiController / BackendWorker</text>
+</g>
+<g class="node" data-id="RP" data-label="PlanResponseParser / PlanParser" data-shape="rectangle">
+  <rect x="2234.242166666667" y="955.6999999999999" width="250.17099999999996" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2359.327666666667" y="974.15" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">PlanResponseParser / PlanParser</text>
+</g>
+<g class="node" data-id="CB" data-label="ContextManager / Resolver" data-shape="rectangle">
+  <rect x="2512.4131666666667" y="955.6999999999999" width="203.488" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2614.157166666667" y="974.15" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">ContextManager / Resolver</text>
+</g>
+<g class="node" data-id="AC" data-label="AssistantController" data-shape="rectangle">
+  <rect x="2200.859283333333" y="114" width="156.06400000000002" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2278.8912833333334" y="132.45" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">AssistantController</text>
+</g>
+<g class="node" data-id="WF" data-label="WorkflowExecutor" data-shape="rectangle">
+  <rect x="2246.6720333333333" y="267.2" width="150.877" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2322.1105333333335" y="285.65" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">WorkflowExecutor</text>
+</g>
+<g class="node" data-id="PE" data-label="PolicyEngine (POLICY_RULES)" data-shape="rectangle">
+  <rect x="2318.8506166666666" y="420.4" width="229.42299999999992" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2433.5621166666665" y="438.84999999999997" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">PolicyEngine (POLICY_RULES)</text>
+</g>
+<g class="node" data-id="CONF" data-label="Confirmation Authority (confirmation.py)" data-shape="rectangle">
+  <rect x="2299.2141166666665" y="563.4499999999999" width="268.6959999999999" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="2433.5621166666665" y="581.9" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Confirmation Authority (confirmation.py)</text>
+</g>
+<g class="node" data-id="ARCHON" data-label="ArchonAuthority / SandboxConfig" data-shape="rectangle">
+  <rect x="1440.2599999999998" y="563.4499999999999" width="238.31499999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1559.4174999999998" y="581.9" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">ArchonAuthority / SandboxConfig</text>
+</g>
+<g class="node" data-id="PV" data-label="PathValidator (Canonicalization &amp; Reparse Guards)" data-shape="rectangle">
+  <rect x="1389.5014999999999" y="638.2" width="339.83199999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1559.4174999999998" y="656.6500000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">PathValidator (Canonicalization &amp; Reparse Guards)</text>
+</g>
+<g class="node" data-id="CP" data-label="CommandPolicy (Terminal Shell=False Guards)" data-shape="rectangle">
+  <rect x="1095.399" y="563.4499999999999" width="316.86099999999993" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1253.8294999999998" y="581.9" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">CommandPolicy (Terminal Shell=False Guards)</text>
+</g>
+<g class="node" data-id="UV" data-label="URLValidator (Scheme &amp; Length Guards)" data-shape="rectangle">
+  <rect x="415.31" y="563.4499999999999" width="279.06999999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="554.845" y="581.9" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">URLValidator (Scheme &amp; Length Guards)</text>
+</g>
+<g class="node" data-id="AR" data-label="ApplicationRegistry (Approved Executable Allowlist)" data-shape="rectangle">
+  <rect x="722.3799999999999" y="563.4499999999999" width="345.01899999999995" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="894.8894999999999" y="581.9" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">ApplicationRegistry (Approved Executable Allowlist)</text>
+</g>
+<g class="node" data-id="TE" data-label="ToolExecutor" data-shape="rectangle">
+  <rect x="1593.551833333333" y="875.4" width="123.46000000000001" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1655.281833333333" y="893.85" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">ToolExecutor</text>
+</g>
+<g class="node" data-id="FT" data-label="FilesystemTool" data-shape="rectangle">
+  <rect x="1657.9076666666665" y="1052.6" width="132.35199999999998" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1724.0836666666664" y="1071.05" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">FilesystemTool</text>
+</g>
+<g class="node" data-id="TT" data-label="TerminalTool" data-shape="rectangle">
+  <rect x="1354.9876666666664" y="1052.6" width="120.49600000000001" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1415.2356666666665" y="1071.05" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">TerminalTool</text>
+</g>
+<g class="node" data-id="BT" data-label="BrowserTool" data-shape="rectangle">
+  <rect x="1044.6576666666665" y="1052.6" width="120.49599999999998" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1104.9056666666665" y="1071.05" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">BrowserTool</text>
+</g>
+<g class="node" data-id="CT" data-label="ClipboardTool" data-shape="rectangle">
+  <rect x="1503.4836666666665" y="1052.6" width="126.424" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1566.6956666666665" y="1071.05" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">ClipboardTool</text>
+</g>
+<g class="node" data-id="AT" data-label="ApplicationTool" data-shape="rectangle">
+  <rect x="1193.1536666666666" y="1052.6" width="133.834" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1260.0706666666665" y="1071.05" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">ApplicationTool</text>
+</g>
+<g class="node" data-id="ChatT" data-label="ChatTool" data-shape="rectangle">
+  <rect x="1827.7893333333332" y="1052.6" width="95.30199999999999" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1875.4403333333332" y="1071.05" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">ChatTool</text>
+</g>
+<g class="node" data-id="FS" data-label="Filesystem (Approved Roots Only)" data-shape="rectangle">
+  <rect x="1745.1686666666667" y="1289.8" width="239.79699999999994" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1865.0671666666667" y="1308.25" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Filesystem (Approved Roots Only)</text>
+</g>
+<g class="node" data-id="OS_PROC" data-label="OS Subprocesses (Fixed Argv Only)" data-shape="rectangle">
+  <rect x="1272.5596666666668" y="1289.8" width="255.35799999999995" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1400.2386666666666" y="1308.25" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">OS Subprocesses (Fixed Argv Only)</text>
+</g>
+<g class="node" data-id="OS_CLIP" data-label="Win32 Clipboard API" data-shape="rectangle">
+  <rect x="1555.9176666666667" y="1289.8" width="161.251" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1636.5431666666668" y="1308.25" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Win32 Clipboard API</text>
+</g>
+<g class="node" data-id="OS_BROWSER" data-label="Default Web Browser" data-shape="rectangle">
+  <rect x="1080.3446666666669" y="1289.8" width="164.21499999999997" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="1162.452166666667" y="1308.25" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Default Web Browser</text>
+</g>
+</svg>

@@ -69,10 +69,32 @@ BLOCKED_PATTERNS: tuple[str, ...] = (
     "windows",
     "program files",
     "program files (x86)",
+    "programdata",
     "$recycle.bin",
     "system volume information",
     "appdata",
 )
+
+
+def normalize_drive(path: Path) -> Path:
+    """Normalize Windows drive letters to uppercase.
+
+    Ensures ``c:\\Users`` and ``C:\\Users`` compare as equal.
+    On non-Windows platforms this is a no-op.
+
+    Args:
+        path: A Path object.
+
+    Returns:
+        The Path with an uppercase drive letter if on Windows.
+    """
+    path_str = str(path)
+    if len(path_str) >= 2 and path_str[1] == ":":
+        return Path(path_str[0].upper() + path_str[1:])
+    return path
+
+
+_normalize_drive = normalize_drive
 
 
 def create_default_roots() -> list[AllowedRoot]:
@@ -121,10 +143,5 @@ def create_default_roots() -> list[AllowedRoot]:
             writable=False,
             deletable=False,
         ),
-        AllowedRoot(
-            path=Path("D:/"),
-            readable=True,
-            writable=True,
-            deletable=False,
-        ),
     ]
+

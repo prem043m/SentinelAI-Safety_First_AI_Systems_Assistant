@@ -12,42 +12,145 @@ Security invariants:
 - Every operation (success or failure) is logged.
 """
 
+from __future__ import annotations
+
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from app.models.plan import Plan
 from app.tools.base import Tool
 from app.tools.filesystem.config import (
     MAX_READ_SIZE_BYTES,
     FileOperation,
-    create_default_roots,
 )
 from app.tools.filesystem.validator import (
     PathValidationError,
     PathValidator,
+    ValidatedPath,
 )
 from app.tools.result import ExecutionResult
 
+if TYPE_CHECKING:
+    from app.archon.authority import ArchonAuthority
+
 logger = logging.getLogger("SentinelAI.FilesystemTool")
+
+
+from app.policy.rules import FILESYSTEM_IMPLEMENTED_INTENTS  # noqa: E402
 
 
 class FilesystemTool(Tool):
     """Reads UTF-8 text files safely.
 
-    The tool validates the requested path against the security
-    configuration, enforces size limits, rejects binary files,
-    and returns the file content in ``ExecutionResult.data``.
+    The tool validates the requested path against the Archon filesystem
+    authority (or an explicitly provided PathValidator), enforces size
+    limits, rejects binary files, and returns the file content in
+    ``ExecutionResult.data``.
 
     Args:
-        validator: An optional ``PathValidator`` instance.  When
-                   ``None``, a default validator is constructed from
-                   ``create_default_roots()``.
+        authority: An optional :class:`ArchonAuthority` instance.
+                   When provided (or by default if validator is None),
+                   all path validation is resolved against the current
+                   user-approved sandbox roots in SandboxConfig.
+        validator: An optional legacy :class:`PathValidator` instance,
+                   preserved for backwards compatibility with existing tests.
     """
 
-    def __init__(self, validator: PathValidator | None = None) -> None:
-        if validator is None:
-            validator = PathValidator(roots=create_default_roots())
-        self._validator = validator
+    def __init__(
+        self,
+        authority: ArchonAuthority | None = None,
+        validator: PathValidator | None = None,
+    ) -> None:
+        # Backwards compatibility: allow PathValidator as first positional argument
+        if isinstance(authority, PathValidator):
+            validator = authority
+            authority = None
+
+        if validator is not None:
+            self._validator: PathValidator | None = validator
+            self._authority: ArchonAuthority | None = authority
+        else:
+            self._validator = None
+            if authority is None:
+                from app.archon.authority import ArchonAuthority
+
+                self._authority = ArchonAuthority()
+            else:
+                self._authority = authority
+
+    @property
+    def authority(self) -> ArchonAuthority | None:
+        """The active ArchonAuthority instance, if configured."""
+        return self._authority
+
+    @property
+    def validator(self) -> PathValidator | None:
+        """The active PathValidator instance, if configured directly."""
+        return self._validator
+
+    def _validate_path(
+        self,
+        raw_path: str,
+        operation: FileOperation,
+    ) -> ValidatedPath:
+        """Validate raw path against active validator or Archon authority."""
+        if self._validator is not None:
+            return self._validator.validate(raw_path, operation)
+        assert self._authority is not None
+        return self._authority.validate_path(raw_path, operation)
+
+    # Operations this tool implements. Anything else is refused rather than
+    # silently treated as a read (authorization must match the operation).
+    SUPPORTED_INTENTS = FILESYSTEM_IMPLEMENTED_INTENTS
+
+    @property
+    def workspace(self) -> Path | None:
+        """Directory that relative paths are resolved against.
+
+        Defaults to the first user-approved root. It never widens the
+        sandbox: the resolved path is still validated against approved roots.
+        """
+        explicit = getattr(self, "_workspace", None)
+        if explicit is not None:
+            return explicit
+        roots = None
+        if self._validator is not None:
+            roots = getattr(self._validator, "_roots", None) or getattr(self._validator, "roots", None)
+        elif self._authority is not None:
+            try:
+                roots = self._authority.get_roots()
+            except Exception:  # pragma: no cover - defensive
+                roots = None
+        for root in roots or ():
+            candidate = getattr(root, "path", root)
+            try:
+                return Path(candidate)
+            except TypeError:  # pragma: no cover - defensive
+                continue
+        return None
+
+    def set_workspace(self, path: str | Path | None) -> None:
+        """Set (or clear) the workspace used to resolve relative paths."""
+        self._workspace = Path(path) if path else None
+
+    @staticmethod
+    def _is_relative_request(raw_path: str) -> bool:
+        text = raw_path.strip()
+        if not text or text.startswith("~"):
+            return False
+        if text.startswith(("/", "\\")) or (len(text) > 1 and text[1] == ":"):
+            return False
+        return True
+
+    def _resolve_against_workspace(self, raw_path: str) -> str:
+        """Resolve a relative request against the workspace (not the process CWD)."""
+        if not self._is_relative_request(raw_path):
+            return raw_path
+        base = self.workspace
+        if base is None:
+            return raw_path
+        return str(base / raw_path.strip())
 
     def execute(self, plan: Plan) -> ExecutionResult:
         """Execute a filesystem request.
@@ -58,11 +161,19 @@ class FilesystemTool(Tool):
         Returns:
             An ``ExecutionResult``.
         """
-        raw_path: str = plan.parameters.get("path", "")
+        if plan.intent not in self.SUPPORTED_INTENTS:
+            logger.warning("Rejected unsupported filesystem intent '%s'", plan.intent)
+            return ExecutionResult(
+                success=False,
+                message=f"Unsupported filesystem operation '{plan.intent}'.",
+            )
+
+        requested_path: str = plan.parameters.get("path", "")
+        raw_path = self._resolve_against_workspace(requested_path)
 
         # ── 1. Path validation ────────────────────────────────────
         try:
-            validated = self._validator.validate(
+            validated = self._validate_path(
                 raw_path, FileOperation.READ,
             )
         except PathValidationError as exc:
@@ -71,15 +182,21 @@ class FilesystemTool(Tool):
                 raw_path,
                 exc.reason,
             )
+            message = exc.reason
+            if raw_path != requested_path:
+                message = (
+                    f"{exc.reason} (relative path '{requested_path}' was resolved against "
+                    f"the workspace '{self.workspace}'; use an absolute path or add the "
+                    f"folder as an approved root.)"
+                )
             return ExecutionResult(
                 success=False,
-                message=exc.reason,
+                message=message,
             )
 
         if plan.intent == "list_directory":
             return self._list_directory(validated.canonical, plan.parameters, validated.original)
-        else:
-            return self._read_file(validated.canonical, validated.original)
+        return self._read_file(validated.canonical, validated.original)
 
     def _list_directory(self, directory: Path, parameters: dict, original_path: str) -> ExecutionResult:
         if not directory.is_dir():
@@ -102,7 +219,7 @@ class FilesystemTool(Tool):
                 if not show_hidden and item.name.startswith("."):
                     continue
 
-                if filter_ext and not item.is_dir() and item.suffix != filter_ext:
+                if filter_ext and not item.is_dir() and item.suffix.lower() != str(filter_ext).lower():
                     continue
 
                 try:
@@ -160,7 +277,11 @@ class FilesystemTool(Tool):
             return ExecutionResult(success=False, message=f"Permission denied: cannot access '{original_path}'.")
         except OSError as exc:
             logger.error("Read failed (OS error during stat): '%s' — %s", canonical, exc)
-            return ExecutionResult(success=False, message=f"Cannot access '{original_path}': {exc}")
+            return ExecutionResult(
+                success=False,
+                message=f"Cannot access '{original_path}': an operating system error occurred.",
+                data={"error": type(exc).__name__},
+            )
 
         if size > MAX_READ_SIZE_BYTES:
             limit_mb = MAX_READ_SIZE_BYTES / (1024 * 1024)
@@ -192,13 +313,15 @@ class FilesystemTool(Tool):
                 logger.error("Read failed (permission denied): '%s'.", canonical)
                 return ExecutionResult(success=False, message=f"Permission denied: cannot read '{original_path}'.")
             else:
+                # Path is an accessible directory that failed read_text due to directory status; list it
                 return self._list_directory(canonical, {}, original_path)
-
-            logger.error("Read failed (permission denied): '%s'.", canonical)
-            return ExecutionResult(success=False, message=f"Permission denied: cannot read '{original_path}'.")
         except OSError as exc:
             logger.error("Read failed (OS error): '%s' — %s", canonical, exc)
-            return ExecutionResult(success=False, message=f"Cannot read '{original_path}': {exc}")
+            return ExecutionResult(
+                success=False,
+                message=f"Cannot read '{original_path}': an operating system error occurred.",
+                data={"error": type(exc).__name__},
+            )
 
         # ── 4. Success ────────────────────────────────────────────
         logger.info("Read successful: '%s' (%d bytes).", canonical, size)

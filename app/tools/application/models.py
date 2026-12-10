@@ -10,6 +10,22 @@ from typing import Any, Mapping
 from uuid import NAMESPACE_URL, uuid5
 
 
+def _parse_strict_bool(value: Any) -> bool:
+    """Parse a persisted boolean without Python truthiness surprises.
+
+    ``bool("false")`` is True, which would silently approve an application
+    whose record was edited or written as a string. Only an actual ``True``
+    or the exact strings ``true``/``1``/``yes`` (case-insensitive) count.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value == 1
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes"}
+    return False
+
+
 class ApplicationSource(str, Enum):
     """Where an application record originated from."""
 
@@ -103,7 +119,7 @@ class Application:
             path=str(data.get("path") or ""),
             publisher=data.get("publisher") or None,
             version=data.get("version") or None,
-            approved=bool(data.get("approved", False)),
+            approved=_parse_strict_bool(data.get("approved", False)),
             last_seen=last_seen,
             source=source,
             metadata=dict(data.get("metadata") or {}),

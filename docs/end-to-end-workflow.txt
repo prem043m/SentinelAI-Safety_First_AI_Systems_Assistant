@@ -1,0 +1,56 @@
+User Input 
+   │
+   ▼
+[GUI Layer: GuiController / BackendWorker]
+   │ (Non-blocking worker thread, thread-safe Qt signals)
+   ▼
+[Orchestration Layer: AssistantController.process_message()]
+   │ 
+   ├── 1. Pending Confirmation Check (inspects ContextManager.pending_confirmation)
+   │      ├─ [If "yes"]: binds pending.plan, clears pending, re-evaluates policy, executes
+   │      ├─ [If "no"]: clears pending, marks CANCELLED, returns
+   │      └─ [If unrelated]: retains pending confirmation, processes as new request
+   │
+   ├── 2. Cooperative Cancellation Check (is_cancellation_requested())
+   │
+   ├── 3. Planning Phase (Planner.create_plan())
+   │      ▼
+   │   [PlannerOrchestrator.create_plan()]
+   │      ├─ Primary Strategy: LLMPlanner / RulePlanner
+   │      │     ├─ PromptBuilder: builds prompt from resolved context
+   │      │     ├─ LLMService.generate(): Ollama HTTP client (timeout: 60s)
+   │      │     └─ PlanResponseParser (JSONPlanResponseParser + PlanParser):
+   │      │           Extracts JSON, validates required fields (intent, tool, parameters)
+   │      └─ Guaranteed Fallback: RulePlanner (regex/keyword deterministic matcher)
+   │
+   ├── 4. Interception & Multi-step Routing
+   │      ├─ PlanOutcome.UNSUPPORTED: immediately rejected (no policy/tool execution)
+   │      └─ Workflow (steps > 1): routes to WorkflowExecutor.execute()
+   │            └─ Evaluates PolicyEngine.evaluate() independently per step
+   │
+   ├── 5. Policy Authorization (PolicyEngine.evaluate())
+   │      ├─ Validates Plan object structure (fails closed if None/invalid)
+   │      ├─ Looks up intent in POLICY_RULES
+   │      ├─ [If rule missing]: BLOCKED (CRITICAL risk)
+   │      ├─ [If not allowed]: BLOCKED (Execution aborted)
+   │      └─ [If confirmation required]: Halts execution, formats trusted confirmation message
+   │            via format_confirmation_message(), stores PendingConfirmation, returns
+   │
+   ├── 6. Tool Dispatch (ToolExecutor.execute())
+   │      ├─ Validates tool registration in registry dictionary
+   │      └─ Dispatches to concrete Tool.execute(plan):
+   │            ├─ "filesystem" -> FilesystemTool (delegates to ArchonAuthority / PathValidator)
+   │            ├─ "application" -> ApplicationTool (checks ApplicationRegistry allowlist)
+   │            ├─ "browser"     -> BrowserTool (checks URLValidator allowlist)
+   │            ├─ "clipboard"   -> ClipboardTool (Win32 ctypes API)
+   │            ├─ "terminal"    -> TerminalTool (checks CommandPolicy allowlist, shell=False)
+   │            └─ "llm"         -> ChatTool (conversational response, streaming support)
+   │
+   ├── 7. Result & Artifact Capture
+   │      ├─ ContextManager.add_tool_result(): Discards failed results to prevent poisoning
+   │      └─ ContextManager.capture(): Captures successful results as typed Artifacts
+   │
+   └── 8. Telemetry & History
+          ├─ AssistantController records ExecutionRecord into ExecutionHistory
+          ├─ Latency, request IDs, token metrics recorded in RequestLogger
+          └─ GuiController emits finished signal with response text and ExecutionRecord

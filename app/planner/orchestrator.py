@@ -15,14 +15,14 @@ fallback was triggered, and any error message) for developer
 debugging and future analytics.
 """
 
-import logging
 import time
 from dataclasses import dataclass, field
 
+from app.core.logger import RequestLogger
 from app.models.plan import Plan
 from app.planner.strategy import PlannerStrategy
 
-logger = logging.getLogger("SentinelAI.PlannerOrchestrator")
+logger = RequestLogger("SentinelAI.PlannerOrchestrator")
 
 
 # ── Planning Result ───────────────────────────────────────────────

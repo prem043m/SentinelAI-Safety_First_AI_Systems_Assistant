@@ -80,6 +80,19 @@ def test_rule_planner_known_intents():
     plan = planner.create_plan("read the README.md.")
     assert plan.parameters["path"] == "README.md"
 
+    # With directory/folder suffixes
+    plan = planner.create_plan("list the docs directory")
+    assert plan.intent == "list_directory"
+    assert plan.parameters["path"] == "docs"
+
+    plan = planner.create_plan("list docs folder")
+    assert plan.intent == "list_directory"
+    assert plan.parameters["path"] == "docs"
+
+    plan = planner.create_plan("list the docs folder.")
+    assert plan.intent == "list_directory"
+    assert plan.parameters["path"] == "docs"
+
 
 def test_controller_intercepts_unsupported_operation():
     planner = RulePlanner()

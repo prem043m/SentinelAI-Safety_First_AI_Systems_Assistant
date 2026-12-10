@@ -26,9 +26,34 @@ engine evaluates the requested intent before the executor routes it to a tool.
 Tools independently validate their inputs, providing a second security
 boundary.
 
-## Current runtime behavior
+## Launching SentinelAI
 
-The command-line entry point is `app/launcher/main.py` and is started with:
+### 1. Sentinel Command Center (Desktop GUI)
+The primary user-facing interface is the native PySide6 desktop Command Center:
+
+```powershell
+python -m app.gui.main
+```
+
+Features:
+- Real-time Sentinel Status: Local status, Ollama connection, Policy Engine active, Tool readiness, Workflow state.
+- Dynamic Execution Control: Real cooperative STOP for streaming LLM responses and multi-step workflows.
+- Collapsible Execution Trace & "Explain What Happened": Instant latency breakdown (Planning, Policy, Tool, LLM) and intent/risk transparency.
+- Native Confirmation Lifecycle: In-line security approval cards for operations requiring confirmation (e.g. clipboard write).
+- Artifact Repository: Rich artifact inspection cards with 1-click View and Copy.
+- Activity Audit Log: Chronological execution traces with correlation IDs.
+
+Keyboard shortcuts:
+- `Enter`: Send message
+- `Shift+Enter`: Newline in composer
+- `Esc`: Stop active generation/workflow
+- `Ctrl+L`: Focus composer input
+- `Ctrl+K`: Clear session
+- `Ctrl+,`: Open Settings
+- `Ctrl+Shift+A`: Open Artifacts
+
+### 2. Engineering / Debugging CLI
+The existing terminal CLI remains fully intact for direct engineering diagnostics:
 
 ```powershell
 python -m app.launcher.main
@@ -40,18 +65,16 @@ The active application supports these request paths:
 | --- | --- | --- |
 | Launch an allowed app | `open calculator` | Launches Calculator, Notepad, Google Chrome, or Visual Studio Code using `subprocess.Popen(..., shell=False)`. |
 | Chat | `What is a vector database?` | Sends the message to a locally running Ollama server. |
-| Open URL / search | `open https://example.com`, `search for Python` | Plans a browser action; the current browser tool is a simulation and returns a message without opening a browser. |
-| Read file / list directory | `read C:\Users\me\Documents\notes.txt` | Plans a filesystem action; the tool includes path validation and file/listing code, but this path needs fixes before it is reliable in the CLI. |
+| Open URL / search | `open https://example.com`, `search for Python` | Validates the URL or search query via `URLValidator` and opens it in the default browser via `webbrowser.open()`. |
+| Read file / list directory | `read notes.txt` | Validates paths through the Archon sandbox (`ArchonAuthority` / `PathValidator`) and safely reads UTF-8 text files or lists directory contents. |
 
 ### Security controls
 
-- Application launches are restricted to a small, case-insensitive allowlist.
+- Application launches are restricted to approved entries in the application registry.
 - Process creation always uses `shell=False`.
-- Unknown intents are denied by the policy engine.
-- Filesystem paths are canonicalized and restricted to configured user roots:
-  `Documents`, `Desktop`, and `Downloads`.
-- Filesystem validation blocks traversal, configured protected directory names,
-  and operations not granted by a root's permissions.
+- Unknown or unimplemented intents are denied by the policy engine, and `ToolExecutor` re-checks `(intent, tool)` bindings before execution.
+- Filesystem paths are canonicalized and denied by default until roots are explicitly approved in `~/.sentinelai/sandbox.json` via Settings.
+- Filesystem validation blocks traversal, protected directory names, credential/secret files, escaping Windows reparse points, and unpermitted operations.
 - Text-file reads are limited to 10 MB and reject non-UTF-8 files.
 
 ## Project structure
@@ -81,24 +104,21 @@ cd SentinelAi
 python -m venv .Senv
 .\.Senv\Scripts\Activate.ps1
 pip install -r requirements.txt
-pip install requests
 ```
 
-`requests` is used by `app.llm.client` but is not currently declared in
-`requirements.txt`, so it is installed separately above. For chat, install and
-run Ollama, then pull the configured model:
+For chat, install and run Ollama, pull the configured model, and launch the PySide6 GUI (main entry point) or diagnostic CLI:
 
 ```powershell
 ollama pull llama3.2:1b
 ollama serve
-python -m app.launcher.main
+python -m app.gui.main
 ```
 
 The default endpoint, model, and timeout are configured in
-`app/config/settings.py` (`http://localhost:11434`, `llama3.2:1b`, and 15
+`app/config/settings.py` (`http://localhost:11434`, `llama3.2:1b`, and 120
 seconds).
 
-Type `exit` to leave the CLI.
+Type `exit` to leave the CLI (`python -m app.launcher.main`).
 
 ## Development and tests
 
@@ -106,13 +126,7 @@ Type `exit` to leave the CLI.
 .\.Senv\Scripts\python.exe -m pytest tests -q
 ```
 
-The checkout currently has 235 passing tests, 21 failing tests, and 76 setup
-errors when run in the supplied environment. The first failure is a mismatch
-between browser tests (which expect `webbrowser` integration) and the current
-simulated `BrowserTool`. Many filesystem test setup errors are caused by
-permission-denied temporary-directory creation in the environment. These
-results mean the suite is not currently green; they are not a release-quality
-test result.
+Run headless GUI tests on Windows or CI with `QT_QPA_PLATFORM=offscreen`.
 
 ## Session context
 
@@ -124,17 +138,11 @@ for architecture, safety controls, and extension points.
 
 ## Work in progress and limitations
 
-- The production controller currently constructs `Planner()` with
-  `RulePlanner`; the LLM planner and `PlannerOrchestrator` exist but are not
-  connected to the CLI workflow.
-- `app/evaluation` contains asynchronous, JSONL-backed comparisons between
-  rule and LLM plans, but is not invoked by the runtime controller.
-- Browser actions are simulated, not executed.
-- The filesystem tool has a defect in its file-read path: `_read_file` refers
-  to an undefined `plan` variable when the requested path is a directory.
-- A policy decision that requires confirmation is returned to the user as a
-  message; the CLI does not yet collect a confirmation and resume execution.
-- PySide6 is declared as a dependency, but no graphical interface is wired up.
+- The PySide6 Command Center GUI (`python -m app.gui.main`) is the main user entry point, alongside the engineering CLI (`python -m app.launcher.main`).
+- `BrowserTool` opens validated URLs and search queries in the real system browser via `webbrowser.open()`.
+- The production controller currently constructs `Planner()` with `RulePlanner`; `LLMPlanner` and `PlannerOrchestrator` multi-strategy routing exist in `app/planner/` but are not yet wired into runtime execution.
+- `app/evaluation` contains offline benchmark and JSONL-backed comparison utilities between rule and LLM plans, not invoked by the runtime controller.
+- Filesystem write/delete operations (`create_folder`, `delete_file`, `delete_folder`) and `shutdown*` remain unimplemented and are refused by `PolicyEngine` until later milestones.
 
 ## Documentation
 

@@ -29,6 +29,8 @@ class ExecutionArtifactType(str, Enum):
     CHAT = "chat"
     TERMINAL = "terminal"
     DOCUMENT = "document"
+    CLIPBOARD = "clipboard"
+
 
 
 @dataclass(frozen=True, slots=True)
