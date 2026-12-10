@@ -178,7 +178,8 @@ def test_history_deduplication_in_context_formatter(controller):
     assert formatted.count("Assistant:\nHi there") == 1
 
 
-def test_structured_debug_prompt_file_created(controller):
+def test_structured_debug_prompt_file_created(controller, monkeypatch):
+    monkeypatch.setenv("SENTINELAI_DEBUG_PROMPT", "1")
     with patch("app.tools.clipboard.tool._read_clipboard_text", return_value="Test prompt debug"):
         controller.process_message("read my clipboard")
 

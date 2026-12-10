@@ -176,7 +176,10 @@ class ExecutionHistory:
     Allows diagnostics, shadow evaluation statistics, and performance analysis.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_records: int = 200) -> None:
+        if max_records < 1:
+            raise ValueError("max_records must be at least 1.")
+        self._max_records = max_records
         self._records: dict[str, ExecutionRecord] = {}
 
     def add_record(self, record: ExecutionRecord) -> None:
@@ -185,7 +188,12 @@ class ExecutionHistory:
         Args:
             record: The execution record to register.
         """
+        if record.request_id in self._records:
+            self._records.pop(record.request_id, None)
         self._records[record.request_id] = record
+        while len(self._records) > self._max_records:
+            oldest_key = next(iter(self._records))
+            self._records.pop(oldest_key, None)
         logger.info(
             "Execution history trace recorded: request_id=%s, success=%s, total_latency=%.1f ms",
             record.request_id,

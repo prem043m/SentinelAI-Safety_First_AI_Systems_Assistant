@@ -20,7 +20,10 @@ class ArtifactStore:
     unified under one ownership structure.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_artifacts: int = 50) -> None:
+        if max_artifacts < 1:
+            raise ValueError("max_artifacts must be at least 1.")
+        self._max_artifacts = max_artifacts
         self._artifacts: dict[str, Artifact] = {}
 
     def save(self, artifact: Artifact) -> None:
@@ -29,7 +32,12 @@ class ArtifactStore:
         Args:
             artifact: The artifact instance to store.
         """
+        if artifact.id in self._artifacts:
+            self._artifacts.pop(artifact.id, None)
         self._artifacts[artifact.id] = artifact
+        while len(self._artifacts) > self._max_artifacts:
+            oldest_id = next(iter(self._artifacts))
+            self._artifacts.pop(oldest_id, None)
         logger.info(
             "Artifact stored: id=%s, type=%s, name='%s' (%d bytes)",
             artifact.id,

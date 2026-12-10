@@ -58,7 +58,10 @@ class TestBUG05ChatLogPath:
         tool = ChatTool(llm=llm, context_manager=cm)
         plan = Plan(intent="chat", tool="llm", parameters={"prompt": "Hello"})
 
-        with patch.dict(os.environ, {"SENTINELAI_DEBUG_PROMPT_PATH": str(target_file)}):
+        with patch.dict(
+            os.environ,
+            {"SENTINELAI_DEBUG_PROMPT": "1", "SENTINELAI_DEBUG_PROMPT_PATH": str(target_file)},
+        ):
             result = tool.execute(plan)
 
         assert result.success is True

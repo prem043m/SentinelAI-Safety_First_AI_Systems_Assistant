@@ -213,21 +213,22 @@ class ChatTool(Tool):
                 str(is_truncated).lower(),
             )
 
-            # Format human-readable structured debug prompt file (exact prompt sent to LLM)
-            try:
-                log_path = get_debug_prompt_path()
+            # Debug prompt dumps are opt-in only (SENTINELAI_DEBUG_PROMPT=1).
+            if os.environ.get("SENTINELAI_DEBUG_PROMPT") == "1":
                 try:
-                    log_path.parent.mkdir(parents=True, exist_ok=True)
-                    log_path.write_text(chat_prompt, encoding="utf-8")
-                    logger.info("Saved exact minimized prompt to '%s'", log_path)
-                except OSError:
-                    # Fallback to ~/.sentinelai/logs/ if project directory is unwritable
-                    fallback = Path.home() / ".sentinelai" / "logs" / "last_prompt.txt"
-                    fallback.parent.mkdir(parents=True, exist_ok=True)
-                    fallback.write_text(chat_prompt, encoding="utf-8")
-                    logger.info("Saved exact minimized prompt to fallback '%s'", fallback)
-            except Exception as e:
-                logger.warning("Failed to save debug prompt file: %s", e)
+                    log_path = get_debug_prompt_path()
+                    try:
+                        log_path.parent.mkdir(parents=True, exist_ok=True)
+                        log_path.write_text(chat_prompt, encoding="utf-8")
+                        logger.info("Saved exact minimized prompt to '%s'", log_path)
+                    except OSError:
+                        # Fallback to ~/.sentinelai/logs/ if project directory is unwritable
+                        fallback = Path.home() / ".sentinelai" / "logs" / "last_prompt.txt"
+                        fallback.parent.mkdir(parents=True, exist_ok=True)
+                        fallback.write_text(chat_prompt, encoding="utf-8")
+                        logger.info("Saved exact minimized prompt to fallback '%s'", fallback)
+                except Exception as e:
+                    logger.warning("Failed to save debug prompt file: %s", e)
 
             logger.info("Sending chat prompt to LLM...")
             was_cancelled = False
