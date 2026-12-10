@@ -1,5 +1,6 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import logging
+import secrets
 from typing import Any
 
 from app.artifacts.models import Artifact, ExecutionArtifactType
@@ -11,6 +12,7 @@ from app.context.resolver import ContextResolver, ResolvedContext
 from app.context.window import ContextWindow
 from app.core.request_context import get_request_id
 from app.models.plan import Plan
+from app.policy.confirmation import compute_plan_hash
 from app.tools.result import ExecutionResult
 
 logger = logging.getLogger("SentinelAI.ContextManager")
@@ -23,6 +25,14 @@ class PendingConfirmation:
     risk_level: str
     message: str
     timestamp: float
+    plan_hash: str = ""
+    nonce: str = field(default_factory=lambda: secrets.token_hex(16))
+
+    def __post_init__(self) -> None:
+        if not self.plan_hash:
+            object.__setattr__(self, "plan_hash", compute_plan_hash(self.plan))
+        if not self.nonce:
+            object.__setattr__(self, "nonce", secrets.token_hex(16))
 
 
 class ContextManager:

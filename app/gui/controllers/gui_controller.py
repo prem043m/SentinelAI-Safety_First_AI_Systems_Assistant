@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
@@ -36,10 +36,16 @@ class BackendWorker(QThread):
     completed = Signal(str, object)  # response_text, ExecutionRecord or None
     error_occurred = Signal(str, str)   # user_msg, request_id
 
-    def __init__(self, controller: AssistantController, message: str) -> None:
+    def __init__(
+        self,
+        controller: AssistantController,
+        message: str | None = None,
+        action: Callable[[], str] | None = None,
+    ) -> None:
         super().__init__()
         self.controller = controller
-        self.message = message
+        self.message = message or ""
+        self.action = action
 
     def run(self) -> None:
         """Execute request through the authoritative AssistantController.
@@ -67,7 +73,10 @@ class BackendWorker(QThread):
                 stream_ctx = _fallback_streaming()
 
             with stream_ctx:
-                response = self.controller.process_message(self.message)
+                if self.action is not None:
+                    response = self.action()
+                else:
+                    response = self.controller.process_message(self.message)
 
             # Retrieve the latest ExecutionRecord from this run
             records = self.controller.history.list_records()
@@ -131,20 +140,28 @@ class GuiController(QObject):
         Returns:
             True if submission was accepted; False if already processing (duplicate rejected).
         """
-        # Duplicate submission protection
-        if self._state in (AppState.PROCESSING, AppState.STREAMING, AppState.CANCEL_REQUESTED):
-            logger.warning("Submission rejected: in-flight request exists (state=%s)", self._state.value)
-            return False
-
         trimmed = message.strip()
         if not trimmed:
+            return False
+
+        return self._start_worker(message=trimmed)
+
+    def _start_worker(
+        self,
+        *,
+        message: str | None = None,
+        action: Callable[[], str] | None = None,
+    ) -> bool:
+        """Start a single BackendWorker if idle/waiting; reject duplicates."""
+        if self._state in (AppState.PROCESSING, AppState.STREAMING, AppState.CANCEL_REQUESTED):
+            logger.warning("Submission rejected: in-flight request exists (state=%s)", self._state.value)
             return False
 
         self._tokens_streamed = False
         self.set_state(AppState.PROCESSING)
 
         # Spawn worker on a dedicated QThread (subclass pattern — reliable on all Qt platforms)
-        worker = BackendWorker(self.controller, trimmed)
+        worker = BackendWorker(self.controller, message=message, action=action)
         self._worker = worker
         worker.token_emitted.connect(self._handle_token)
         worker.completed.connect(self._on_worker_completed)
@@ -219,16 +236,24 @@ class GuiController(QObject):
         self.status_updated.emit(payload)
 
     def approve_confirmation(self) -> bool:
-        """Approve a pending confirmation through the backend lifecycle."""
-        if self.controller.context_manager.pending_confirmation is None:
+        """Approve a pending confirmation using its single-use nonce."""
+        pending = self.controller.context_manager.pending_confirmation
+        if pending is None:
             return False
-        return self.submit_message("yes")
+        nonce = pending.nonce
+        return self._start_worker(
+            action=lambda n=nonce: self.controller.resolve_confirmation(n, True),
+        )
 
     def cancel_confirmation(self) -> bool:
-        """Cancel a pending confirmation through the backend lifecycle."""
-        if self.controller.context_manager.pending_confirmation is None:
+        """Cancel a pending confirmation using its single-use nonce."""
+        pending = self.controller.context_manager.pending_confirmation
+        if pending is None:
             return False
-        return self.submit_message("no")
+        nonce = pending.nonce
+        return self._start_worker(
+            action=lambda n=nonce: self.controller.resolve_confirmation(n, False),
+        )
 
     def warm_up(self) -> dict[str, Any]:
         """Check Ollama connectivity and model health status."""

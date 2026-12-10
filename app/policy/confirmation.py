@@ -11,7 +11,43 @@ Enforces:
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
+
+
+def compute_plan_hash(plan_or_steps: Any) -> str:
+    """Compute a deterministic SHA-256 hex digest over a Plan or sequence of PlanSteps.
+
+    Binds pending confirmations to the exact canonical (intent, tool, parameters)
+    sequence so tampered or mutated plans cannot be executed on approval.
+    """
+    steps = getattr(plan_or_steps, "steps", None)
+    if steps:
+        raw_steps = steps
+    elif isinstance(plan_or_steps, (list, tuple)):
+        raw_steps = plan_or_steps
+    elif plan_or_steps is not None and hasattr(plan_or_steps, "intent"):
+        raw_steps = [plan_or_steps]
+    else:
+        raw_steps = []
+
+    canonical_steps = [
+        {
+            "intent": str(getattr(step, "intent", "") or ""),
+            "tool": str(getattr(step, "tool", "") or ""),
+            "parameters": dict(getattr(step, "parameters", {}) or {}),
+        }
+        for step in raw_steps
+    ]
+    payload = json.dumps(
+        canonical_steps,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        default=str,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def format_confirmation_message(plan: Any, risk_level: str) -> str:

@@ -238,20 +238,29 @@ def test_mandatory_negative_fake_cancellation(qapp):
 # ── Test 6: Confirmation Lifecycle ───────────────────────────────────────────
 
 def test_confirmation_lifecycle_approve_cancel(qapp):
-    """Approve / cancel must route strictly through backend submit_message."""
+    """Approve / cancel must route strictly through nonce-bound resolve_confirmation, not text."""
     backend = MagicMock(spec=AssistantController)
+    pending = MagicMock()
+    pending.nonce = "nonce-test-123"
     backend.context_manager = MagicMock()
-    backend.context_manager.pending_confirmation = MagicMock()
+    backend.context_manager.pending_confirmation = pending
+    backend.history = MagicMock()
+    backend.history.list_records.return_value = []
+    backend.is_cancellation_requested.return_value = False
+    backend.resolve_confirmation.return_value = "Done"
 
     ctrl = GuiController(controller=backend)
 
-    with patch.object(ctrl, "submit_message") as mock_sub:
-        ctrl.approve_confirmation()
-        mock_sub.assert_called_once_with("yes")
+    with patch.object(ctrl, "submit_message", side_effect=AssertionError("must not submit text")):
+        assert ctrl.approve_confirmation() is True
+        _wait_for_idle(ctrl, timeout_s=5.0)
+        backend.resolve_confirmation.assert_called_once_with("nonce-test-123", True)
 
-    with patch.object(ctrl, "submit_message") as mock_sub:
-        ctrl.cancel_confirmation()
-        mock_sub.assert_called_once_with("no")
+    backend.resolve_confirmation.reset_mock()
+    with patch.object(ctrl, "submit_message", side_effect=AssertionError("must not submit text")):
+        assert ctrl.cancel_confirmation() is True
+        _wait_for_idle(ctrl, timeout_s=5.0)
+        backend.resolve_confirmation.assert_called_once_with("nonce-test-123", False)
 
 
 # ── Test 7: Trace Widget Rendering ───────────────────────────────────────────
