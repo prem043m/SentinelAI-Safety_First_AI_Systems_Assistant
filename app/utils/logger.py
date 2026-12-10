@@ -1,4 +1,5 @@
 import logging
+import logging.handlers
 from pathlib import Path
 
 LOG_DIR = Path("logs")
@@ -31,7 +32,13 @@ def setup_logger() -> logging.Logger:
 
     # Avoid duplicating handlers if setup_logger is called multiple times
     if not root.handlers:
-        file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        file_handler = logging.handlers.RotatingFileHandler(
+            LOG_FILE,
+            maxBytes=5_000_000,
+            backupCount=3,
+            encoding="utf-8",
+        )
         file_handler.setFormatter(formatter)
 
         stream_handler = logging.StreamHandler()

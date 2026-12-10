@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from app.archon.authority import ArchonAuthority
 
+from app.audit.store import AuditStore
 from app.context.manager import ContextManager, PendingConfirmation
 from app.core.history import ExecutionHistory, ExecutionRecord, normalize_outcome
 from app.core.logger import RequestLogger
@@ -65,6 +66,7 @@ class AssistantController:
         context_manager: ContextManager | None = None,
         history: ExecutionHistory | None = None,
         authority: ArchonAuthority | None = None,
+        audit: AuditStore | None = None,
     ) -> None:
         self.context_manager = context_manager or ContextManager()
         self.planner = planner or Planner()
@@ -76,6 +78,7 @@ class AssistantController:
             )
         )
         self.history = history or ExecutionHistory()
+        self.audit = audit if audit is not None else AuditStore()
         self._cancellation_requested = False
         self.workflow_executor = WorkflowExecutor(
             policy_engine=self.policy,
@@ -709,6 +712,8 @@ class AssistantController:
             outcome=normalize_outcome(outcome, plan, success).value,
         )
         self.history.add_record(record)
+        if self.audit is not None:
+            self.audit.append(record)
 
     def warm_up(self) -> dict[str, Any]:
         """Verify LLM connection status and warm/load the model.

@@ -25,7 +25,7 @@ _PATH_PATTERNS = [
 
 _SECRET_PATTERNS = [
     # Authorization / Bearer tokens
-    re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9_\-\.]{8,}", re.IGNORECASE),
+    re.compile(r"(?i)\b(bearer\s+)(?=[A-Za-z0-9_\-\.]*\d|[A-Za-z0-9_\-\.]{8,})[A-Za-z0-9_\-\.]{5,}", re.IGNORECASE),
     # Key-value secret patterns (e.g. api_key=xyz, password="xyz")
     re.compile(r"(?i)\b(password|passwd|secret|api[_\-]?key|access[_\-]?token|auth[_\-]?token)\s*[:=]\s*['\"]?[^\s,'\"]+['\"]?", re.IGNORECASE),
     # High-entropy token-like strings (e.g. sk-..., eyJ...)
