@@ -7,7 +7,7 @@ Local-first, security-oriented Windows desktop agent (Python 3.11+, PySide6, Oll
 Principle: the model is replaceable; the security boundary is not.
 
 ## Commands (run from repo root, Windows)
-- Tests: `.\.Senv\Scripts\python.exe -m pytest tests -q`   (baseline: 1053 passed)
+- Tests: `.\.Senv\Scripts\python.exe -m pytest tests -q`   (baseline: 1088 passed)
 - One file: `.\.Senv\Scripts\python.exe -m pytest tests\test_x.py -q`
 - Run GUI: `python -m app.gui.main`    Run CLI: `python -m app.launcher.main`
 

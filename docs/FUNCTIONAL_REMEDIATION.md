@@ -46,13 +46,11 @@ One existing test was updated: `test_contextual_command_execution_request_reject
 * **Please re-run `python -m pytest tests -q` on Windows.** The GUI (PySide6) changes were compile-checked only, not executed.
 
 ## Not done (still open)
+*(Historical snapshot prior to Phase 0 — see Phase 0 Closeout below for current status.)*
 * R0-005 integrity/launch-time re-verification of the application registry; R0-006 fuzzy app resolver still loose.
 * R0-007/008 artifact admission policy and delimiter escaping; R0-015/016 prompt truncation order and Ollama `num_ctx`; R0-017 role-separated prompts.
-* R0-018/019 plaintext `last_prompt.txt` and INFO logging; R0-020 unbounded history/artifacts; SEC-LOG-02 log rotation.
-* R0-025/026/028 GUI thread lifecycle (`finished` signal shadowing, `QThread.terminate()`), cancellation race.
-* R0-029 confirmation is still approved by sending the text "yes"; no plan-hash/nonce binding (R0-009).
-* R0-031 terminal tool resolves `python`/`git` through PATH; R0-038 Python 3.11 compatibility not verified; R0-043 no persistent audit log.
-* Capability-registry unification (R0-044) is not done; the binding table is the first step.
+* R0-019 plaintext INFO logging of prompts/responses; R0-031 terminal tool resolves `python`/`git` through PATH; R0-038 Python 3.11 compatibility not verified.
+* Capability-registry unification (R0-044) is deferred to Phase 1.
 
 ---
 
@@ -87,5 +85,18 @@ Outcome distinctions preserved: DENIED ≠ UNSUPPORTED ≠ AWAITING_CONFIRMATION
 * Before Step 1: 978 passed / 15 failed / 2 errors. After: **1013 passed / 15 failed / 2 errors**; the same 15 failures and 2 errors as the original baseline (Windows paths/APIs, PySide6 import). No new failures.
 * **Not yet done (needs your machine):** full `python -m pytest tests -q` on Windows including the two GUI test modules; manual GUI check of streaming, Stop, and confirm/cancel; review `git diff` before committing.
 
-## Still open after Step 1
-Unchanged from the list above: R0-005/006 (registry integrity, fuzzy matching), R0-007/008 (artifact admission/escaping), R0-009 (confirmation bound to a plan hash/nonce; GUI still approves via "yes"), R0-015/016/017 (prompt truncation, num_ctx, role-separated prompts), R0-018/019/020 (plaintext `last_prompt.txt`, logging, unbounded history), GUI thread lifecycle (`QThread.terminate()`, `finished` signal shadowing, Stop race), R0-031 (PATH lookup), R0-038 (Python 3.11), R0-043 (audit log).
+## Phase 0 — Stabilize (Done)
+
+Completed all Phase 0 stabilization tasks (`docs/superpowers/plans/2026-12-03-phase-0-stabilize.md`):
+
+- **R0-009 / R0-029 (Done):** Confirmations bound to canonical `compute_plan_hash()` SHA-256 digest and single-use 128-bit `nonce` (`PendingConfirmation`, `AssistantController.resolve_confirmation()`, lock-guarded claim). GUI buttons call `resolve_confirmation()` rather than sending `"yes"` / `"no"` text.
+- **R0-025 / R0-026 / R0-028 (Done):** Renamed `BackendWorker.completed` so `QThread.finished` is no longer shadowed; removed `QThread.terminate()`; added cooperative `GuiController.shutdown()` called on `MainWindow.closeEvent`; `request_stop()` clears pending confirmations cleanly; cancelled streaming chats record `ExecutionOutcome.CANCELLED` (`success=False`) as notices; ghost bubbles removed on confirmation/rejection and `ConfirmationBanner` renders target/consequence details.
+- **R0-043 / SEC-LOG-02 (Done):** Added SQLite `AuditStore` (`~/.sentinelai/audit.db`) with secret sanitization, 500-char message truncation, corrupt-DB quarantine, and fail-safe writes; switched `app/utils/logger.py` to `RotatingFileHandler(maxBytes=5_000_000, backupCount=3)`.
+- **R0-018 / R0-020 (Done):** `last_prompt.txt` dumps are opt-in only (`SENTINELAI_DEBUG_PROMPT=1`); `ExecutionHistory` (`max_records=200`) and `ArtifactStore` (`max_artifacts=50`) evict oldest entries first.
+- **Packaging & Tests (Done):** Added `requests` to `requirements.txt`, removed unused `ollama`/`python-dotenv`, updated stale `README.md` claims, and retired `verification_tests/` into `tests/test_regression_fixed_vulns.py`.
+
+## Still open after Phase 0
+* R0-005 / R0-006: launch-time binary integrity verification and strict application matching.
+* R0-007 / R0-008: artifact admission policy and delimiter escaping.
+* R0-015 / R0-016 / R0-017: prompt truncation order, Ollama `num_ctx`, role-separated prompts.
+* R0-019: INFO log redaction review; R0-031: pinned executable paths for terminal tool; R0-038: Python 3.11 runtime verification; R0-044: manifest-driven capability-registry unification (Phase 1).
