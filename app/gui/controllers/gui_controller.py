@@ -33,7 +33,7 @@ class BackendWorker(QThread):
     """Executes AssistantController requests on a dedicated QThread."""
 
     token_emitted = Signal(str)
-    finished = Signal(str, object)  # response_text, ExecutionRecord or None
+    completed = Signal(str, object)  # response_text, ExecutionRecord or None
     error_occurred = Signal(str, str)   # user_msg, request_id
 
     def __init__(self, controller: AssistantController, message: str) -> None:
@@ -73,7 +73,7 @@ class BackendWorker(QThread):
             records = self.controller.history.list_records()
             latest_record = records[-1] if records else None
 
-            self.finished.emit(response, latest_record)
+            self.completed.emit(response, latest_record)
 
         except Exception as exc:
             logger.error("Error during background execution: %s", exc, exc_info=True)
@@ -104,6 +104,15 @@ class GuiController(QObject):
         self._state: AppState = AppState.IDLE
         self._worker: BackendWorker | None = None
         self._tokens_streamed = False
+        self._last_status: dict[str, Any] = {
+            "ollama_connected": False,
+            "model_installed": False,
+            "model_name": MODEL_NAME,
+            "policy_active": True,
+            "policy_version": POLICY_VERSION,
+            "tools_ready": 0,
+            "workflow_status": "Idle",
+        }
 
     @property
     def state(self) -> AppState:
@@ -135,12 +144,14 @@ class GuiController(QObject):
         self.set_state(AppState.PROCESSING)
 
         # Spawn worker on a dedicated QThread (subclass pattern — reliable on all Qt platforms)
-        self._worker = BackendWorker(self.controller, trimmed)
-        self._worker.token_emitted.connect(self._handle_token)
-        self._worker.finished.connect(self._handle_finished)
-        self._worker.error_occurred.connect(self._handle_error)
-        self._worker.finished.connect(self._worker.deleteLater)
-        self._worker.start()
+        worker = BackendWorker(self.controller, trimmed)
+        self._worker = worker
+        worker.token_emitted.connect(self._handle_token)
+        worker.completed.connect(self._on_worker_completed)
+        worker.error_occurred.connect(self._handle_error)
+        worker.finished.connect(lambda w=worker: self._clear_worker(w))
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
         return True
 
     def request_stop(self) -> None:
@@ -149,6 +160,18 @@ class GuiController(QObject):
         Sets CANCEL_REQUESTED state and signals the backend. The GUI transitions
         to CANCELLED only after the backend confirms cancellation.
         """
+        if self._state == AppState.WAITING_CONFIRMATION:
+            logger.info("Stop requested while awaiting confirmation; clearing pending confirmation.")
+            ctx = getattr(self.controller, "context_manager", None)
+            if ctx is not None:
+                ctx.pending_confirmation = None
+            if hasattr(self.controller, "request_cancellation"):
+                self.controller.request_cancellation()
+            self.set_state(AppState.CANCELLED)
+            self._emit_workflow_status("Idle")
+            self.set_state(AppState.IDLE)
+            return
+
         if self._state not in (AppState.PROCESSING, AppState.STREAMING):
             logger.info("Stop ignored: not actively processing (state=%s)", self._state.value)
             return
@@ -157,19 +180,43 @@ class GuiController(QObject):
         self.set_state(AppState.CANCEL_REQUESTED)
         self.controller.request_cancellation()
 
-        # Immediate unblocking safety fallback: if thread takes > 400ms, force-terminate
+        # Cooperative wait check: after 400ms update status to "Stopping..." and keep waiting.
         QTimer.singleShot(400, self._force_stop_if_stuck)
 
     def _force_stop_if_stuck(self) -> None:
-        """Safety timeout handler: terminate worker thread if cancellation did not finish promptly."""
+        """Cooperative stop status notifier (never calls QThread.terminate)."""
         if self._state == AppState.CANCEL_REQUESTED and self._worker is not None and self._worker.isRunning():
-            logger.warning("Worker thread did not terminate within 400ms deadline; forcing termination.")
+            logger.info("Worker still stopping cooperatively after 400ms; continuing to wait.")
+            self._emit_workflow_status("Stopping...")
+
+    def shutdown(self, timeout_ms: int = 3000) -> bool:
+        """Cooperatively stop any active work and wait for the worker thread to exit."""
+        if self._state in (
+            AppState.PROCESSING,
+            AppState.STREAMING,
+            AppState.CANCEL_REQUESTED,
+            AppState.WAITING_CONFIRMATION,
+        ):
+            self.request_stop()
+
+        worker = self._worker
+        if worker is not None:
             try:
-                self._worker.terminate()
-                self._worker.wait(100)
-            except Exception as exc:
-                logger.debug("Error during worker force termination: %s", exc)
-            self._handle_finished("[Generation stopped by user]", None)
+                if worker.isRunning():
+                    return bool(worker.wait(timeout_ms))
+            except RuntimeError:
+                return True
+        return True
+
+    def _clear_worker(self, worker: BackendWorker) -> None:
+        if self._worker is worker:
+            self._worker = None
+
+    def _emit_workflow_status(self, workflow_status: str) -> None:
+        payload = dict(self._last_status)
+        payload["workflow_status"] = workflow_status
+        self._last_status = payload
+        self.status_updated.emit(payload)
 
     def approve_confirmation(self) -> bool:
         """Approve a pending confirmation through the backend lifecycle."""
@@ -200,6 +247,7 @@ class GuiController(QObject):
                 "workflow_status": "Idle",
                 "details": status.get("details", {}),
             }
+            self._last_status = dict(status_data)
             self.status_updated.emit(status_data)
             return status_data
         except Exception as exc:
@@ -214,6 +262,7 @@ class GuiController(QObject):
                 "workflow_status": "Idle",
                 "error": str(exc),
             }
+            self._last_status = dict(fallback)
             self.status_updated.emit(fallback)
             return fallback
 
@@ -279,8 +328,10 @@ class GuiController(QObject):
         self._tokens_streamed = True
         self.token_received.emit(token)
 
-    def _handle_finished(self, response: str, record: Any) -> None:
+    def _on_worker_completed(self, response: str, record: Any) -> None:
         """Handle completion — only transition to CANCELLED when backend confirms."""
+        self._emit_workflow_status("Idle")
+
         # Check if pending confirmation was set by the backend
         pending = self.controller.context_manager.pending_confirmation
         if pending is not None and "Confirmation required" in response:
@@ -315,6 +366,7 @@ class GuiController(QObject):
         self.set_state(AppState.IDLE)
 
     def _handle_error(self, message: str, request_id: str) -> None:
+        self._emit_workflow_status("Idle")
         self.set_state(AppState.FAILED)
         self.error_occurred.emit(message, request_id)
         self.set_state(AppState.IDLE)

@@ -232,7 +232,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Safely handle window close while processing."""
-        if self.controller.state in (AppState.PROCESSING, AppState.STREAMING):
+        if hasattr(self.controller, "shutdown"):
+            self.controller.shutdown()
+        elif self.controller.state in (AppState.PROCESSING, AppState.STREAMING):
             logger.info("Window closing during active processing. Requesting cancellation...")
             self.controller.request_stop()
         event.accept()
