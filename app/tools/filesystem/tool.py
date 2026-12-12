@@ -196,7 +196,143 @@ class FilesystemTool(Tool):
 
         if plan.intent == "list_directory":
             return self._list_directory(validated.canonical, plan.parameters, validated.original)
+        if plan.intent == "search_files":
+            return self._search_files(validated.canonical, plan.parameters, validated.original)
+        if plan.intent == "file_info":
+            return self._file_info(validated.canonical, validated.original)
         return self._read_file(validated.canonical, validated.original)
+
+    _MAX_SEARCH_DEPTH_CAP = 10
+    _MAX_SEARCH_RESULTS_CAP = 100
+
+    def _file_info(self, target: Path, original_path: str) -> ExecutionResult:
+        if not target.exists():
+            return ExecutionResult(
+                success=False,
+                message=f"Path '{original_path}' does not exist.",
+            )
+        if target.is_symlink():
+            return ExecutionResult(
+                success=False,
+                message=f"Symlink targets cannot be inspected: '{original_path}'.",
+            )
+
+        import dataclasses
+        from app.models.file_info import FileInfo
+
+        try:
+            st = target.stat()
+        except OSError as exc:
+            return ExecutionResult(
+                success=False,
+                message=f"Cannot inspect '{original_path}': {exc}",
+            )
+
+        is_dir = target.is_dir()
+        info = FileInfo(
+            name=target.name or str(target),
+            path=str(target),
+            size=0 if is_dir else st.st_size,
+            extension="" if is_dir else target.suffix,
+            is_directory=is_dir,
+            modified_at=st.st_mtime,
+        )
+        return ExecutionResult(
+            success=True,
+            message=f"Inspected '{original_path}' ({'directory' if is_dir else f'{info.size} bytes'}).",
+            data={"file_info": dataclasses.asdict(info)},
+        )
+
+    def _search_files(self, directory: Path, parameters: dict, original_path: str) -> ExecutionResult:
+        if not directory.is_dir():
+            return ExecutionResult(
+                success=False,
+                message=f"Search root '{original_path}' is not a directory.",
+            )
+
+        raw_pattern = str(parameters.get("pattern") or "").strip()
+        if not raw_pattern:
+            return ExecutionResult(
+                success=False,
+                message="Search pattern must not be empty.",
+            )
+
+        try:
+            max_depth = int(parameters.get("max_depth", 5))
+        except (TypeError, ValueError):
+            max_depth = 5
+        max_depth = max(0, min(max_depth, self._MAX_SEARCH_DEPTH_CAP))
+
+        try:
+            max_results = int(parameters.get("max_results", 50))
+        except (TypeError, ValueError):
+            max_results = 50
+        max_results = max(1, min(max_results, self._MAX_SEARCH_RESULTS_CAP))
+
+        show_hidden = bool(parameters.get("show_hidden", False))
+
+        import dataclasses
+        import fnmatch
+        from collections import deque
+        from app.models.file_info import FileInfo
+
+        has_glob = any(ch in raw_pattern for ch in "*?[]")
+        lower_pattern = raw_pattern.lower()
+        matches: list[FileInfo] = []
+        queue: deque[tuple[Path, int]] = deque([(directory, 0)])
+
+        while queue and len(matches) < max_results:
+            current_dir, depth = queue.popleft()
+            try:
+                entries = sorted(current_dir.iterdir(), key=lambda p: p.name.lower())
+            except OSError:
+                continue
+
+            for item in entries:
+                if len(matches) >= max_results:
+                    break
+                if item.is_symlink():
+                    continue
+                if not show_hidden and item.name.startswith("."):
+                    continue
+
+                is_dir = item.is_dir()
+                name_lower = item.name.lower()
+                matched = (
+                    fnmatch.fnmatch(name_lower, lower_pattern)
+                    if has_glob
+                    else (lower_pattern in name_lower)
+                )
+                if matched:
+                    try:
+                        st = item.stat()
+                        size = 0 if is_dir else st.st_size
+                        modified_at = st.st_mtime
+                    except OSError:
+                        size = 0
+                        modified_at = 0.0
+                    matches.append(
+                        FileInfo(
+                            name=item.name,
+                            path=str(item),
+                            size=size,
+                            extension="" if is_dir else item.suffix,
+                            is_directory=is_dir,
+                            modified_at=modified_at,
+                        )
+                    )
+
+                if is_dir and depth < max_depth:
+                    queue.append((item, depth + 1))
+
+        return ExecutionResult(
+            success=True,
+            message=f"Found {len(matches)} match(es) for '{raw_pattern}' in '{original_path}'.",
+            data={
+                "pattern": raw_pattern,
+                "matches": [dataclasses.asdict(m) for m in matches],
+            },
+        )
 
     def _list_directory(self, directory: Path, parameters: dict, original_path: str) -> ExecutionResult:
         if not directory.is_dir():

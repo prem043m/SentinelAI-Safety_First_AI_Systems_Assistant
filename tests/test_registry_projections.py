@@ -70,7 +70,12 @@ def test_projected_folders_respect_empty_sandbox_and_supported_permissions(tmp_p
     assert ro_manifest.source is ManifestSource.FOLDER
     assert ro_manifest.tool == "filesystem"
     assert str(ro_dir) in ro_manifest.scopes
-    assert {op.intent for op in ro_manifest.operations} == {"read_file", "list_directory"}
+    assert {op.intent for op in ro_manifest.operations} == {
+        "read_file",
+        "list_directory",
+        "search_files",
+        "file_info",
+    }
 
     # Even if a root is writable/deletable, unsupported write/delete intents are not emitted.
     rw_manifest = project_sandbox_folders_manifest(
@@ -81,7 +86,12 @@ def test_projected_folders_respect_empty_sandbox_and_supported_permissions(tmp_p
         supported_permissions={"read": True, "write": False, "delete": False},
     )
     assert rw_manifest is not None
-    assert {op.intent for op in rw_manifest.operations} == {"read_file", "list_directory"}
+    assert {op.intent for op in rw_manifest.operations} == {
+        "read_file",
+        "list_directory",
+        "search_files",
+        "file_info",
+    }
 
     # A root with no readable permission when only read is supported yields zero effective ops.
     write_only = [AllowedRoot(path=rw_dir, readable=False, writable=True, deletable=True)]

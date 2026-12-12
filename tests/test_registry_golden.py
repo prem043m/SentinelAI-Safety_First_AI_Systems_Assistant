@@ -18,6 +18,8 @@ GOLDEN_POLICY_RULES: dict[str, dict[str, object]] = {
     "create_folder": {"allowed": True, "risk": RiskLevel.MEDIUM, "confirmation": False},
     "read_file": {"allowed": True, "risk": RiskLevel.MEDIUM, "confirmation": False},
     "list_directory": {"allowed": True, "risk": RiskLevel.MEDIUM, "confirmation": False},
+    "search_files": {"allowed": True, "risk": RiskLevel.LOW, "confirmation": False},
+    "file_info": {"allowed": True, "risk": RiskLevel.LOW, "confirmation": False},
     "delete_file": {"allowed": True, "risk": RiskLevel.HIGH, "confirmation": True},
     "delete_folder": {"allowed": True, "risk": RiskLevel.HIGH, "confirmation": True},
     "shutdown": {"allowed": True, "risk": RiskLevel.CRITICAL, "confirmation": True},
@@ -44,6 +46,8 @@ GOLDEN_INTENT_TOOL_BINDING: dict[str, frozenset[str]] = {
     "create_folder": frozenset({"filesystem"}),
     "read_file": frozenset({"filesystem"}),
     "list_directory": frozenset({"filesystem"}),
+    "search_files": frozenset({"filesystem"}),
+    "file_info": frozenset({"filesystem"}),
     "delete_file": frozenset({"filesystem"}),
     "delete_folder": frozenset({"filesystem"}),
     "shutdown": frozenset({"system"}),
@@ -57,7 +61,9 @@ GOLDEN_INTENT_TOOL_BINDING: dict[str, frozenset[str]] = {
     "unsupported_operation": frozenset({"unknown"}),
 }
 
-GOLDEN_FILESYSTEM_IMPLEMENTED_INTENTS: frozenset[str] = frozenset({"read_file", "list_directory"})
+GOLDEN_FILESYSTEM_IMPLEMENTED_INTENTS: frozenset[str] = frozenset(
+    {"read_file", "list_directory", "search_files", "file_info"}
+)
 
 GOLDEN_IMPLEMENTED_INTENTS: frozenset[str] = frozenset(
     {

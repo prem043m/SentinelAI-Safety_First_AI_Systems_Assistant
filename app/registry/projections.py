@@ -152,6 +152,22 @@ def project_sandbox_folders_manifest(
                     implemented=True,
                     description="List directory entries within Archon-approved roots.",
                 ),
+                OperationSpec(
+                    intent="search_files",
+                    risk=RiskLevel.LOW,
+                    confirmation=False,
+                    allowed=True,
+                    implemented=True,
+                    description="Search files within Archon-approved roots.",
+                ),
+                OperationSpec(
+                    intent="file_info",
+                    risk=RiskLevel.LOW,
+                    confirmation=False,
+                    allowed=True,
+                    implemented=True,
+                    description="Inspect file metadata within Archon-approved roots.",
+                ),
             )
         )
 
