@@ -227,7 +227,8 @@ class AssistantController:
                             plan = self.planner.create_plan(message)
                             self.last_interaction_mode = (
                                 InteractionMode.CHAT
-                                if plan.intent == "chat" and len(plan.steps) <= 1
+                                if getattr(plan, "intent", None) == "chat"
+                                and len(getattr(plan, "steps", ()) or ()) <= 1
                                 else InteractionMode.RULE
                             )
 

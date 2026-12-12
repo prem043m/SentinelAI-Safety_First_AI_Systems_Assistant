@@ -89,7 +89,8 @@ class InteractionRouter:
         plan = self._planner.create_plan(text)
         mode = (
             InteractionMode.CHAT
-            if plan.intent == "chat" and len(plan.steps) <= 1
+            if getattr(plan, "intent", None) == "chat"
+            and len(getattr(plan, "steps", ()) or ()) <= 1
             else InteractionMode.RULE
         )
         return RoutedRequest(mode=mode, raw=text, plan=plan)
