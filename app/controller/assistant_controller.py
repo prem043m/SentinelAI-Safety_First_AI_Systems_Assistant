@@ -32,6 +32,7 @@ from app.planner.planner import Planner
 from app.policy.confirmation import compute_plan_hash, format_confirmation_message
 from app.policy.engine import PolicyEngine
 from app.policy.version import POLICY_VERSION
+from app.interaction.router import InteractionMode, InteractionRouter
 from app.tools.executor import ToolExecutor
 from app.tools.registry import create_default_registry
 from app.workflows.workflow_executor import WorkflowExecutor
@@ -71,6 +72,11 @@ class AssistantController:
         self.context_manager = context_manager or ContextManager()
         self.planner = planner or Planner()
         self.policy = policy or PolicyEngine()
+        self.interaction_router = InteractionRouter(
+            registry=getattr(self.policy, "_registry", None),
+            planner=self.planner,
+        )
+        self.last_interaction_mode = InteractionMode.CHAT
         self.executor = executor or ToolExecutor(
             create_default_registry(
                 context_manager=self.context_manager,
@@ -196,9 +202,34 @@ class AssistantController:
                     with timer_scope("context_entry"):
                         self.context_manager.add_user_message(message)
 
-                    # 3. Planning
+                    # 3. Interaction Routing & Planning
                     with timer_scope("planning"):
-                        plan = self.planner.create_plan(message)
+                        if message.lstrip().startswith("/"):
+                            routed = self.interaction_router.route(message)
+                            self.last_interaction_mode = routed.mode
+                            if routed.error is not None:
+                                outcome = "UNSUPPORTED"
+                                success = False
+                                response = routed.error.message
+                                with timer_scope("context_entry"):
+                                    self.context_manager.add_notice(response)
+                                return response
+                            if routed.mode is InteractionMode.SESSION:
+                                outcome = "ANSWERED"
+                                success = True
+                                response = self._handle_session_command(routed.session_action or "help")
+                                with timer_scope("context_entry"):
+                                    self.context_manager.add_notice(response)
+                                return response
+                            assert routed.plan is not None
+                            plan = routed.plan
+                        else:
+                            plan = self.planner.create_plan(message)
+                            self.last_interaction_mode = (
+                                InteractionMode.CHAT
+                                if plan.intent == "chat" and len(plan.steps) <= 1
+                                else InteractionMode.RULE
+                            )
 
                     if plan.outcome == PlanOutcome.UNSUPPORTED:
                         outcome = "UNSUPPORTED"
@@ -790,6 +821,31 @@ class AssistantController:
     def is_cancellation_requested(self) -> bool:
         """Return True if cancellation has been requested."""
         return getattr(self, "_cancellation_requested", False)
+
+    def _handle_session_command(self, action: str) -> str:
+        """Format deterministic responses for built-in slash session commands."""
+        if action == "help":
+            return (
+                "Available commands:\n"
+                "- /ls [path] — List files in an approved folder\n"
+                "- /read <path> — Read a UTF-8 file\n"
+                "- /find <pattern> [path] — Search files in an approved folder\n"
+                "- /info <path> — Show file metadata\n"
+                "- /app <name> — Launch an approved application\n"
+                "- /summarize <path> — Read and summarize a file\n"
+                "- /quiz <path> — Read a file and generate a quiz\n"
+                "- /clip | /copy <text> — Read or write clipboard\n"
+                "- /sysinfo | /pyver | /gitver — System diagnostics\n"
+                "- /recent | /reset | /workspace remove — Session & workspace controls"
+            )
+        if action == "reset":
+            self.context_manager.clear()
+            return "Session context reset."
+        if action == "recent":
+            return "Use the sidebar Recent Chats list to switch or restore sessions."
+        if action == "workspace":
+            return "Workspace cleared from active selection (approved folders unchanged)."
+        return "Done."
 
     def _handle_workflow_result(
         self,
