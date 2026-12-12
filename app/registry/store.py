@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable
 
 from app.policy.risk import RiskLevel
 from app.registry.builtins import build_builtin_manifests
@@ -17,6 +17,10 @@ from app.registry.manifest import (
     OperationSpec,
     load_manifest_file,
 )
+
+if TYPE_CHECKING:
+    from app.tools.application.models import Application
+    from app.tools.filesystem.config import AllowedRoot
 
 logger = logging.getLogger("SentinelAI.ManifestRegistry")
 
@@ -87,6 +91,39 @@ class ManifestRegistry:
                 self._operations[op.intent] = op
                 self._bindings[op.intent] = frozenset({manifest.tool, *op.extra_tools})
                 self._intent_manifest[op.intent] = manifest.name
+
+    def sync_user_scopes(
+        self,
+        *,
+        applications: Iterable[Application] | None = None,
+        roots: Iterable[AllowedRoot] | None = None,
+    ) -> None:
+        """Project approved applications and Archon roots into this registry."""
+        from app.registry.projections import (
+            PROJECTED_APPLICATIONS_MANIFEST,
+            PROJECTED_FILESYSTEM_MANIFEST,
+            project_applications_manifest,
+            project_sandbox_folders_manifest,
+        )
+
+        if applications is not None:
+            app_manifest = project_applications_manifest(applications)
+            if app_manifest is not None:
+                self.register_manifest(app_manifest)
+            else:
+                with self._lock:
+                    self._manifests.pop(PROJECTED_APPLICATIONS_MANIFEST, None)
+
+        if roots is not None:
+            folder_manifest = project_sandbox_folders_manifest(
+                roots,
+                supported_permissions=self.supported_filesystem_permissions(),
+            )
+            if folder_manifest is not None:
+                self.register_manifest(folder_manifest)
+            else:
+                with self._lock:
+                    self._manifests.pop(PROJECTED_FILESYSTEM_MANIFEST, None)
 
     def _validate_manifest_against_policy_locked(self, manifest: CapabilityManifest) -> None:
         if manifest.source is ManifestSource.BUILTIN:
