@@ -26,6 +26,10 @@ _ALLOWED_OPERATION_KEYS: frozenset[str] = frozenset(
         "params_schema",
         "description",
         "extra_tools",
+        "slash_name",
+        "ui_group",
+        "ui_label",
+        "ui_aliases",
     }
 )
 _REQUIRED_OPERATION_KEYS: frozenset[str] = frozenset({"intent", "risk", "confirmation"})
@@ -90,6 +94,16 @@ def _require_str_tuple(value: Any, field_name: str) -> tuple[str, ...]:
     return tuple(items)
 
 
+def _normalize_command_token(value: Any, field_name: str) -> str:
+    raw = _require_non_empty_str(value, field_name)
+    cleaned = raw.lstrip("/").strip().lower()
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        raise ManifestValidationError(
+            f"Field '{field_name}' must be a single command token without whitespace, got {value!r}."
+        )
+    return cleaned
+
+
 @dataclass(frozen=True, slots=True)
 class OperationSpec:
     """Authoritative security & capability specification for one intent."""
@@ -102,6 +116,10 @@ class OperationSpec:
     params_schema: Mapping[str, Any] = field(default_factory=dict)
     description: str = ""
     extra_tools: tuple[str, ...] = field(default_factory=tuple)
+    slash_name: str | None = None
+    ui_group: str | None = None
+    ui_label: str | None = None
+    ui_aliases: tuple[str, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         cleaned_intent = _require_non_empty_str(self.intent, "intent")
@@ -123,6 +141,38 @@ class OperationSpec:
             dict.fromkeys(_require_non_empty_str(t, "extra_tools[]") for t in self.extra_tools)
         )
 
+        cleaned_slash = (
+            _normalize_command_token(self.slash_name, "slash_name")
+            if self.slash_name is not None
+            else None
+        )
+        cleaned_group = (
+            _require_non_empty_str(self.ui_group, "ui_group")
+            if self.ui_group is not None
+            else None
+        )
+        cleaned_label = (
+            _require_non_empty_str(self.ui_label, "ui_label")
+            if self.ui_label is not None
+            else None
+        )
+        if isinstance(self.ui_aliases, (str, bytes)) or not isinstance(self.ui_aliases, (list, tuple)):
+            raise ManifestValidationError("Field 'ui_aliases' must be a list or tuple of strings.")
+        normalized_aliases: list[str] = []
+        seen_aliases: set[str] = set()
+        for alias in self.ui_aliases:
+            tok = _normalize_command_token(alias, "ui_aliases[]")
+            if cleaned_slash is not None and tok == cleaned_slash:
+                raise ManifestValidationError(
+                    f"Operation '{cleaned_intent}' duplicates slash_name '{cleaned_slash}' in ui_aliases."
+                )
+            if tok in seen_aliases:
+                raise ManifestValidationError(
+                    f"Operation '{cleaned_intent}' contains duplicate alias '{tok}'."
+                )
+            seen_aliases.add(tok)
+            normalized_aliases.append(tok)
+
         object.__setattr__(self, "intent", cleaned_intent)
         object.__setattr__(self, "risk", parsed_risk)
         object.__setattr__(self, "confirmation", conf)
@@ -130,6 +180,10 @@ class OperationSpec:
         object.__setattr__(self, "implemented", impl)
         object.__setattr__(self, "params_schema", MappingProxyType(dict(self.params_schema)))
         object.__setattr__(self, "extra_tools", extras)
+        object.__setattr__(self, "slash_name", cleaned_slash)
+        object.__setattr__(self, "ui_group", cleaned_group)
+        object.__setattr__(self, "ui_label", cleaned_label)
+        object.__setattr__(self, "ui_aliases", tuple(normalized_aliases))
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +257,7 @@ def _parse_operation_dict(raw_op: Any) -> OperationSpec:
         )
 
     extra_tools = _require_str_tuple(raw_op.get("extra_tools"), "extra_tools")
+    ui_aliases = _require_str_tuple(raw_op.get("ui_aliases"), "ui_aliases")
 
     return OperationSpec(
         intent=raw_op["intent"],
@@ -213,6 +268,10 @@ def _parse_operation_dict(raw_op: Any) -> OperationSpec:
         params_schema=raw_op["params_schema"] if "params_schema" in raw_op else {},
         description=raw_op["description"] if "description" in raw_op else "",
         extra_tools=extra_tools,
+        slash_name=raw_op.get("slash_name"),
+        ui_group=raw_op.get("ui_group"),
+        ui_label=raw_op.get("ui_label"),
+        ui_aliases=ui_aliases,
     )
 
 

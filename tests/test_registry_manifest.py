@@ -132,3 +132,63 @@ def test_empty_operations_or_tool_rejected() -> None:
                 "operations": [{"intent": "x", "risk": "LOW", "confirmation": False}],
             }
         )
+
+
+def test_operation_spec_accepts_slash_and_ui_metadata_from_json() -> None:
+    payload = {
+        "name": "clip_ui",
+        "tool": "clipboard",
+        "operations": [
+            {
+                "intent": "read_clipboard",
+                "risk": "LOW",
+                "confirmation": False,
+                "slash_name": "/Clip",
+                "ui_group": "Clipboard",
+                "ui_label": "Read Clipboard",
+                "ui_aliases": ["/paste", "getclip"],
+            }
+        ],
+    }
+    manifest = load_manifest_from_dict(payload)
+    op = manifest.operations[0]
+    assert op.slash_name == "clip"
+    assert op.ui_group == "Clipboard"
+    assert op.ui_label == "Read Clipboard"
+    assert op.ui_aliases == ("paste", "getclip")
+
+
+def test_operation_spec_rejects_invalid_slash_or_duplicate_alias() -> None:
+    with pytest.raises(ManifestValidationError):
+        load_manifest_from_dict(
+            {
+                "name": "bad_slash",
+                "tool": "clipboard",
+                "operations": [
+                    {
+                        "intent": "read_clipboard",
+                        "risk": "LOW",
+                        "confirmation": False,
+                        "slash_name": "/bad space",
+                    }
+                ],
+            }
+        )
+
+    with pytest.raises(ManifestValidationError):
+        load_manifest_from_dict(
+            {
+                "name": "self_dup_alias",
+                "tool": "clipboard",
+                "operations": [
+                    {
+                        "intent": "read_clipboard",
+                        "risk": "LOW",
+                        "confirmation": False,
+                        "slash_name": "clip",
+                        "ui_aliases": ["clip"],
+                    }
+                ],
+            }
+        )
+

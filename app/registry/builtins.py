@@ -43,6 +43,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 implemented=True,
                 description="Reads the current text content of the Windows clipboard",
                 params_schema={},
+                slash_name="clip",
+                ui_group="Clipboard",
+                ui_label="Read Clipboard",
             ),
             OperationSpec(
                 intent="write_clipboard",
@@ -54,6 +57,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 params_schema={
                     "text": {"type": "string", "required": True},
                 },
+                slash_name="copy",
+                ui_group="Clipboard",
+                ui_label="Copy to Clipboard",
             ),
         ),
     )
@@ -74,6 +80,10 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 params_schema={
                     "path": {"type": "path", "required": True},
                 },
+                slash_name="read",
+                ui_group="Files",
+                ui_label="Read File",
+                ui_aliases=("cat", "view"),
             ),
             OperationSpec(
                 intent="list_directory",
@@ -85,6 +95,10 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 params_schema={
                     "path": {"type": "path", "required": True},
                 },
+                slash_name="ls",
+                ui_group="Files",
+                ui_label="List Folder",
+                ui_aliases=("dir", "list"),
             ),
             OperationSpec(
                 intent="create_folder",
@@ -96,6 +110,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 params_schema={
                     "path": {"type": "path", "required": True},
                 },
+                slash_name="create",
+                ui_group="Files",
+                ui_label="Create Folder",
             ),
             OperationSpec(
                 intent="delete_file",
@@ -107,6 +124,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 params_schema={
                     "path": {"type": "path", "required": True},
                 },
+                slash_name="delete",
+                ui_group="Files",
+                ui_label="Delete File",
             ),
             OperationSpec(
                 intent="delete_folder",
@@ -138,6 +158,10 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 params_schema={
                     "name": {"type": "string", "required": True},
                 },
+                slash_name="app",
+                ui_group="Apps",
+                ui_label="Open App",
+                ui_aliases=("launch",),
             ),
         ),
     )
@@ -158,6 +182,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 params_schema={
                     "url": {"type": "url", "required": True},
                 },
+                slash_name="browse",
+                ui_group="Web",
+                ui_label="Open URL",
             ),
             OperationSpec(
                 intent="search_web",
@@ -169,6 +196,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 params_schema={
                     "query": {"type": "string", "required": True},
                 },
+                slash_name="web",
+                ui_group="Web",
+                ui_label="Search Web",
             ),
             OperationSpec(
                 intent="open_browser",
@@ -216,6 +246,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 implemented=True,
                 description="Retrieve the installed Python interpreter version.",
                 params_schema={},
+                slash_name="pyver",
+                ui_group="Diagnostics",
+                ui_label="Python Version",
             ),
             OperationSpec(
                 intent="git_version",
@@ -225,6 +258,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 implemented=True,
                 description="Retrieve the installed Git version.",
                 params_schema={},
+                slash_name="gitver",
+                ui_group="Diagnostics",
+                ui_label="Git Version",
             ),
             OperationSpec(
                 intent="whoami",
@@ -234,6 +270,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 implemented=True,
                 description="Retrieve the current active username.",
                 params_schema={},
+                slash_name="whoami",
+                ui_group="Diagnostics",
+                ui_label="Current User",
             ),
             OperationSpec(
                 intent="hostname",
@@ -243,6 +282,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 implemented=True,
                 description="Retrieve the local computer hostname.",
                 params_schema={},
+                slash_name="hostname",
+                ui_group="Diagnostics",
+                ui_label="Host Name",
             ),
             OperationSpec(
                 intent="system_info",
@@ -252,6 +294,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                 implemented=True,
                 description="Retrieve diagnostic system configuration info.",
                 params_schema={},
+                slash_name="sysinfo",
+                ui_group="Diagnostics",
+                ui_label="Check System Info",
             ),
             OperationSpec(
                 intent="where",
@@ -267,6 +312,9 @@ def build_builtin_manifests() -> tuple[CapabilityManifest, ...]:
                         "allowed_values": ("python", "git"),
                     },
                 },
+                slash_name="where",
+                ui_group="Diagnostics",
+                ui_label="Locate Tool",
             ),
         ),
     )

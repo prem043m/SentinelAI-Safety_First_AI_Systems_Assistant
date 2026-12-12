@@ -175,3 +175,62 @@ def test_user_manifest_cannot_enable_unimplemented_or_disallowed_builtin(tmp_pat
     assert not f2.exists()
     assert registry.is_implemented("delete_file") is False
     assert registry.operation("browser_automation").allowed is False
+
+
+def test_registry_rejects_duplicate_slash_name_and_alias_collisions(tmp_path: Path) -> None:
+    import pytest
+    from app.registry.manifest import CapabilityManifest, ManifestSource, ManifestValidationError, OperationSpec
+
+    collision_manifest = CapabilityManifest(
+        name="custom_collision",
+        tool="clipboard",
+        source=ManifestSource.USER,
+        operations=(
+            OperationSpec(
+                intent="custom_clip_op",
+                risk=RiskLevel.LOW,
+                confirmation=False,
+                allowed=True,
+                implemented=True,
+                slash_name="read",  # collides with built-in read_file
+            ),
+        ),
+    )
+    reg = ManifestRegistry(load_user_manifests=False)
+    with pytest.raises(ManifestValidationError, match="collision"):
+        reg.register_manifest(collision_manifest)
+
+    # Alias collision via user JSON file must be quarantined.
+    alias_collision = {
+        "name": "alias_clash",
+        "tool": "clipboard",
+        "operations": [
+            {
+                "intent": "custom_clip_alias_op",
+                "risk": "LOW",
+                "confirmation": False,
+                "allowed": True,
+                "implemented": True,
+                "slash_name": "myclip",
+                "ui_aliases": ["cat"],  # collides with read_file alias 'cat'
+            }
+        ],
+    }
+    bad_file = tmp_path / "clash.json"
+    bad_file.write_text(json.dumps(alias_collision), encoding="utf-8")
+    reg2 = ManifestRegistry(user_dir=tmp_path)
+    assert not bad_file.exists()
+    assert len(list(tmp_path.glob("clash.json.corrupt-*"))) == 1
+    assert reg2.operation("custom_clip_alias_op") is None
+
+
+def test_registry_lookup_slash_resolves_builtin_commands_and_aliases() -> None:
+    reg = ManifestRegistry(load_user_manifests=False)
+    op_read = reg.lookup_slash("/read")
+    assert op_read is not None and op_read.intent == "read_file"
+    op_cat = reg.lookup_slash("cat")
+    assert op_cat is not None and op_cat.intent == "read_file"
+    op_ls = reg.lookup_slash("/ls")
+    assert op_ls is not None and op_ls.intent == "list_directory"
+    assert reg.lookup_slash("/nonexistent_cmd") is None
+

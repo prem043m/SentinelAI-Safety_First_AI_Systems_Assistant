@@ -61,6 +61,7 @@ class ManifestRegistry:
         self._operations: dict[str, OperationSpec] = {}
         self._bindings: dict[str, frozenset[str]] = {}
         self._intent_manifest: dict[str, str] = {}
+        self._slash_index: dict[str, str] = {}
 
         resolved_builtins = tuple(builtins) if builtins is not None else build_builtin_manifests()
         for manifest in resolved_builtins:
@@ -91,6 +92,16 @@ class ManifestRegistry:
                 self._operations[op.intent] = op
                 self._bindings[op.intent] = frozenset({manifest.tool, *op.extra_tools})
                 self._intent_manifest[op.intent] = manifest.name
+                # Only update slash index when this registration specifies slash metadata
+                # (projections omit slash metadata and preserve built-in slash bindings).
+                if op.slash_name is not None or op.ui_aliases:
+                    stale = [k for k, v in self._slash_index.items() if v == op.intent]
+                    for k in stale:
+                        del self._slash_index[k]
+                    if op.slash_name is not None:
+                        self._slash_index[op.slash_name] = op.intent
+                    for alias in op.ui_aliases:
+                        self._slash_index[alias] = op.intent
 
     def sync_user_scopes(
         self,
@@ -127,11 +138,13 @@ class ManifestRegistry:
 
     def _validate_manifest_against_policy_locked(self, manifest: CapabilityManifest) -> None:
         if manifest.source is ManifestSource.BUILTIN:
+            seen_tokens: dict[str, str] = {}
             for op in manifest.operations:
                 if op.intent in self._operations:
                     raise ManifestValidationError(
                         f"Duplicate built-in intent '{op.intent}' in manifest '{manifest.name}'."
                     )
+                self._check_slash_collisions_locked(op, seen_tokens, manifest.name)
             return
 
         if manifest.source is ManifestSource.USER:
@@ -144,7 +157,9 @@ class ManifestRegistry:
                     f"User manifest '{manifest.name}' references unknown tool '{manifest.tool}'."
                 )
 
+        seen_tokens = {}
         for op in manifest.operations:
+            self._check_slash_collisions_locked(op, seen_tokens, manifest.name)
             proposed_tools = frozenset({manifest.tool, *op.extra_tools})
 
             existing_tools = self._bindings.get(op.intent)
@@ -208,12 +223,53 @@ class ManifestRegistry:
         except OSError as move_exc:
             logger.warning("Failed to quarantine invalid manifest '%s': %s", path, move_exc)
 
+    def _check_slash_collisions_locked(
+        self,
+        op: OperationSpec,
+        seen_in_manifest: dict[str, str],
+        manifest_name: str,
+    ) -> None:
+        tokens: list[str] = []
+        if op.slash_name is not None:
+            tokens.append(op.slash_name)
+        tokens.extend(op.ui_aliases)
+        for token in tokens:
+            in_manifest_owner = seen_in_manifest.get(token)
+            if in_manifest_owner is not None and in_manifest_owner != op.intent:
+                raise ManifestValidationError(
+                    f"Slash/alias collision for '/{token}' in manifest '{manifest_name}' "
+                    f"between '{in_manifest_owner}' and '{op.intent}'."
+                )
+            existing_owner = self._slash_index.get(token)
+            if existing_owner is not None and existing_owner != op.intent:
+                raise ManifestValidationError(
+                    f"Slash/alias collision for '/{token}' in manifest '{manifest_name}': "
+                    f"already bound to intent '{existing_owner}'."
+                )
+            seen_in_manifest[token] = op.intent
+
     # ── Query API ─────────────────────────────────────────────────
 
     def operation(self, intent: str) -> OperationSpec | None:
         """Return the OperationSpec for *intent*, or None if unregistered."""
         with self._lock:
             return self._operations.get(intent)
+
+    def lookup_slash(self, command: str) -> OperationSpec | None:
+        """Resolve a slash command or alias (with or without leading '/') to OperationSpec."""
+        if not isinstance(command, str):
+            return None
+        cleaned = command.strip().lstrip("/").lower()
+        if not cleaned:
+            return None
+        with self._lock:
+            intent = self._slash_index.get(cleaned)
+            return self._operations.get(intent) if intent is not None else None
+
+    def all_operations(self) -> tuple[OperationSpec, ...]:
+        """Return all registered OperationSpec entries."""
+        with self._lock:
+            return tuple(self._operations.values())
 
     def tools_for(self, intent: str) -> frozenset[str]:
         """Return authorized tool names for *intent*, or empty frozenset if unknown."""
