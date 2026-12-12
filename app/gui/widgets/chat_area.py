@@ -223,7 +223,13 @@ class ChatArea(QScrollArea):
         QTimer.singleShot(20, lambda: self.verticalScrollBar().setValue(self.verticalScrollBar().maximum()))
 
     def _handle_approved(self) -> None:
+        if self._active_confirmation_banner is not None:
+            self._active_confirmation_banner.collapse_as_resolved("Approved")
+            self._active_confirmation_banner = None
         self.approval_submitted.emit()
 
     def _handle_cancelled(self) -> None:
+        if self._active_confirmation_banner is not None:
+            self._active_confirmation_banner.collapse_as_resolved("Cancelled")
+            self._active_confirmation_banner = None
         self.cancellation_submitted.emit()

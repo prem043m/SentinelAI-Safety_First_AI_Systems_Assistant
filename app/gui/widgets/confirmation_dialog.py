@@ -43,12 +43,19 @@ class ConfirmationBanner(QFrame):
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(10)
+        self._main_layout = QVBoxLayout(self)
+        self._main_layout.setContentsMargins(14, 12, 14, 12)
+        self._main_layout.setSpacing(10)
+
+        self.resolved_label = QLabel()
+        self.resolved_label.setTextFormat(Qt.PlainText)
+        self.resolved_label.setVisible(False)
+        self._main_layout.addWidget(self.resolved_label)
 
         # Header with Security Warning
-        hdr_layout = QHBoxLayout()
+        self._hdr_widget = QWidget()
+        hdr_layout = QHBoxLayout(self._hdr_widget)
+        hdr_layout.setContentsMargins(0, 0, 0, 0)
         hdr_layout.setSpacing(8)
 
         warn_icon = QLabel("⚠")
@@ -67,21 +74,23 @@ class ConfirmationBanner(QFrame):
             f"background-color: {Theme.BG_CARD}; color: {risk_color}; border: 1px solid {risk_color}; border-radius: 4px; padding: 2px 8px; font-size: 10px; font-weight: 700;"
         )
         hdr_layout.addWidget(risk_badge)
-        layout.addLayout(hdr_layout)
+        self._main_layout.addWidget(self._hdr_widget)
 
         # Operation details
-        op_lbl = QLabel(f"<b>Requested Action:</b> {self.intent}")
-        op_lbl.setStyleSheet(f"color: {Theme.TEXT_PRIMARY}; font-size: 13px;")
-        layout.addWidget(op_lbl)
+        self._op_lbl = QLabel(f"<b>Requested Action:</b> {self.intent}")
+        self._op_lbl.setStyleSheet(f"color: {Theme.TEXT_PRIMARY}; font-size: 13px;")
+        self._main_layout.addWidget(self._op_lbl)
 
-        desc_lbl = QLabel(self._format_details_text(self.prompt_message))
-        desc_lbl.setTextFormat(Qt.PlainText)
-        desc_lbl.setStyleSheet(f"color: {Theme.TEXT_SECONDARY}; font-size: 11px;")
-        desc_lbl.setWordWrap(True)
-        layout.addWidget(desc_lbl)
+        self._desc_lbl = QLabel(self._format_details_text(self.prompt_message))
+        self._desc_lbl.setTextFormat(Qt.PlainText)
+        self._desc_lbl.setStyleSheet(f"color: {Theme.TEXT_SECONDARY}; font-size: 11px;")
+        self._desc_lbl.setWordWrap(True)
+        self._main_layout.addWidget(self._desc_lbl)
 
         # Buttons
-        btn_layout = QHBoxLayout()
+        self._btn_widget = QWidget()
+        btn_layout = QHBoxLayout(self._btn_widget)
+        btn_layout.setContentsMargins(0, 0, 0, 0)
         btn_layout.setSpacing(10)
         btn_layout.addStretch()
 
@@ -90,13 +99,13 @@ class ConfirmationBanner(QFrame):
         self.cancel_btn.clicked.connect(self._on_cancel)
         btn_layout.addWidget(self.cancel_btn)
 
-        self.approve_btn = QPushButton("Approve & Continue")
+        self.approve_btn = QPushButton("Approve && Continue")
         self.approve_btn.setObjectName("PrimaryButton")
         self.approve_btn.setStyleSheet(f"background-color: {Theme.STATUS_WARNING}; color: #000000; font-weight: 700;")
         self.approve_btn.clicked.connect(self._on_approve)
         btn_layout.addWidget(self.approve_btn)
 
-        layout.addLayout(btn_layout)
+        self._main_layout.addWidget(self._btn_widget)
 
     @staticmethod
     def _format_details_text(raw_message: str) -> str:
@@ -106,6 +115,23 @@ class ConfirmationBanner(QFrame):
         if not text:
             return "SentinelAI policy requires explicit user confirmation before this tool operation can be executed."
         return text
+
+    def collapse_as_resolved(self, status_text: str) -> None:
+        """Collapse the banner into a compact one-line resolved record."""
+        self._hdr_widget.setVisible(False)
+        self._op_lbl.setVisible(False)
+        self._desc_lbl.setVisible(False)
+        self._btn_widget.setVisible(False)
+        self.approve_btn.setVisible(False)
+        self.cancel_btn.setVisible(False)
+
+        is_approved = status_text.strip().lower().startswith("approved")
+        color = Theme.STATUS_ONLINE if is_approved else Theme.TEXT_MUTED
+        self.resolved_label.setText(f"{status_text}: {self.intent}")
+        self.resolved_label.setStyleSheet(f"color: {color}; font-size: 12px; font-weight: 600;")
+        self.resolved_label.setVisible(True)
+        self._main_layout.setContentsMargins(12, 6, 12, 6)
+        self._main_layout.setSpacing(0)
 
     def _on_approve(self) -> None:
         self.approve_btn.setEnabled(False)
