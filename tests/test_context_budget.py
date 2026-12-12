@@ -106,7 +106,7 @@ def test_max_artifacts_injected_respected(controller):
     formatted = controller.context_manager._formatter.build_resolved_context(resolved, max_artifacts_injected=1)
 
     # Only 1 artifact should be formatted into [RELEVANT ARTIFACTS]
-    assert formatted.count("Artifact ID:") == 1
+    assert formatted.count("[UNTRUSTED CONTEXT]") == 1
 
 
 def test_total_context_budget_respected(controller):
