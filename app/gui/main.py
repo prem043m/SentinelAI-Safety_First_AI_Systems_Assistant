@@ -10,6 +10,7 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from app.gui.branding import APP_USER_MODEL_ID, configure_windows_app_id, load_app_icon
 from app.gui.views.main_window import MainWindow
 from app.utils.logger import setup_logger
 
@@ -20,9 +21,14 @@ def main() -> None:
     logger = setup_logger()
     logger.info("Launching SentinelAI Command Center GUI...")
 
+    # Set Windows taskbar AppUserModelID before creating QApplication or any HWND
+    configure_windows_app_id(APP_USER_MODEL_ID)
+
     app = QApplication(sys.argv)
-    app.setApplicationName("SentinelAI Command Center")
+    app.setApplicationName("SentinelAI")
     app.setOrganizationName("SentinelAI")
+    app.setDesktopFileName(APP_USER_MODEL_ID)
+    app.setWindowIcon(load_app_icon())
 
     window = MainWindow()
     window.show()
