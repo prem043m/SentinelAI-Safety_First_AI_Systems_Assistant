@@ -208,8 +208,9 @@ QTextBrowser {{
     background-color: #ef4444;
 }}
 #StopButton:disabled {{
-    background-color: #7f1d1d;
-    color: #fca5a5;
+    background-color: {Theme.BG_CARD};
+    color: {Theme.TEXT_MUTED};
+    border: 1px solid {Theme.BORDER_SUBTLE};
 }}
 
 #SecondaryButton {{

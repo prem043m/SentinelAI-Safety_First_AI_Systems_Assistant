@@ -79,3 +79,45 @@ def test_message_card_sizes_from_document_at_real_viewport_width(qapp) -> None:
     assert card.browser.document().textWidth() >= 400
     assert card.browser.height() < 120
 
+
+def test_workflow_view_shows_all_steps_and_muted_disabled_stop(qapp) -> None:
+    from app.gui.theme import COMMAND_CENTER_STYLESHEET
+    from app.gui.widgets.workflow_view import WorkflowView
+    from app.workflows.workflow_executor import WorkflowResult, WorkflowStepResult, WorkflowStepStatus
+
+    view = WorkflowView()
+    assert not view.stop_btn.isEnabled()
+
+    # Disabled Stop button stylesheet must use muted neutral colors, not active red.
+    disabled_block = COMMAND_CENTER_STYLESHEET.split("#StopButton:disabled", 1)[1].split("}", 1)[0]
+    assert "#7f1d1d" not in disabled_block.lower()
+
+    step1 = WorkflowStepResult(
+        step_id="step-1",
+        intent="read_file",
+        tool="filesystem",
+        status=WorkflowStepStatus.SUCCESS,
+    )
+    step2 = WorkflowStepResult(
+        step_id="step-2",
+        intent="write_clipboard",
+        tool="clipboard",
+        status=WorkflowStepStatus.WAITING_CONFIRMATION,
+    )
+    initial = WorkflowResult(plan_id="plan-abc", status="WAITING_CONFIRMATION", step_results=[step1, step2])
+    view.update_workflow(initial, is_running=False)
+    assert len(view._cards) == 2
+    assert not view.stop_btn.isEnabled()
+
+    # Resuming plan-abc with only step-2 result must still preserve step-1 in WorkflowView.
+    resumed_step2 = WorkflowStepResult(
+        step_id="step-2",
+        intent="write_clipboard",
+        tool="clipboard",
+        status=WorkflowStepStatus.SUCCESS,
+    )
+    resumed = WorkflowResult(plan_id="plan-abc", status="SUCCESS", step_results=[resumed_step2])
+    view.update_workflow(resumed, is_running=False)
+    assert len(view._cards) == 2
+
+
