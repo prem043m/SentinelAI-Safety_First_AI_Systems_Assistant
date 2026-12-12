@@ -103,10 +103,11 @@ class AddSandboxRootDialog(QDialog):
 
     @staticmethod
     def _apply_capability_gate(checkbox: "QCheckBox", permission: str) -> None:
-        """Disable permissions that no tool can exercise yet (single source: policy rules)."""
-        from app.policy.rules import SUPPORTED_FILESYSTEM_PERMISSIONS
+        """Disable permissions that no tool can exercise yet (single source: ManifestRegistry)."""
+        from app.policy.rules import get_default_registry
 
-        if not SUPPORTED_FILESYSTEM_PERMISSIONS.get(permission, False):
+        supported = get_default_registry().supported_filesystem_permissions()
+        if not supported.get(permission, False):
             checkbox.setChecked(False)
             checkbox.setEnabled(False)
             checkbox.setText(checkbox.text().split(" (")[0] + " — not yet supported")

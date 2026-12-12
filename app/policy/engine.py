@@ -11,16 +11,20 @@ from typing import TYPE_CHECKING
 from app.core.logger import RequestLogger
 from app.models.policy_decision import PolicyDecision
 from app.policy.risk import RiskLevel
-from app.policy.rules import POLICY_RULES, is_authorized_pair, is_implemented
+from app.policy.rules import get_default_registry
 
 if TYPE_CHECKING:
     from app.models.plan import Plan, PlanStep
+    from app.registry.store import ManifestRegistry
 
 logger = RequestLogger("SentinelAI.PolicyEngine")
 
 
 class PolicyEngine:
     """Evaluates planned intents against safety parameters and risk profiles."""
+
+    def __init__(self, registry: ManifestRegistry | None = None) -> None:
+        self._registry = registry if registry is not None else get_default_registry()
 
     def evaluate(self, plan: Plan | PlanStep) -> PolicyDecision:
         """Evaluate safety rules for the proposed execution plan.
@@ -45,9 +49,9 @@ class PolicyEngine:
 
         logger.info("Evaluating plan: intent='%s', tool='%s'", intent, tool)
 
-        rule = POLICY_RULES.get(intent)
+        op = self._registry.operation(intent)
 
-        if rule is None:
+        if op is None:
             decision = PolicyDecision(
                 allowed=False,
                 risk=RiskLevel.CRITICAL,
@@ -60,7 +64,7 @@ class PolicyEngine:
             )
             return decision
 
-        if not is_authorized_pair(intent, tool):
+        if not self._registry.is_authorized_pair(intent, tool):
             logger.warning(
                 "Policy Denied: intent='%s' is not authorized for tool='%s'.", intent, tool
             )
@@ -71,20 +75,20 @@ class PolicyEngine:
                 reason=f"Intent '{intent}' is not authorized for tool '{tool}'.",
             )
 
-        if not is_implemented(intent):
+        if not self._registry.is_implemented(intent):
             logger.info("Policy: '%s' is defined but not implemented; refusing as unsupported.", intent)
             return PolicyDecision(
                 allowed=False,
-                risk=rule["risk"],
+                risk=op.risk,
                 confirmation_required=False,
                 reason=f"Operation '{intent}' is not implemented in this version of SentinelAI.",
                 unsupported=True,
             )
 
         decision = PolicyDecision(
-            allowed=rule["allowed"],
-            risk=rule["risk"],
-            confirmation_required=rule["confirmation"],
+            allowed=op.allowed,
+            risk=op.risk,
+            confirmation_required=op.confirmation,
         )
 
         if not decision.allowed:
