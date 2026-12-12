@@ -63,7 +63,7 @@ class RulePlanner(PlannerStrategy):
 
     _SYNTHESIS_RE = re.compile(
         r"^(?:please\s+)?(?:then\s+)?(?:summari[sz]e|explain|describe|analy[sz]e|compare|combine|"
-        r"give\s+me\s+a\s+summary\s+of|tell\s+me\s+about)\b"
+        r"give\s+me\s+a\s+summary\s+of|tell\s+me\s+(?:about|what)|what(?:'s|\s+is)\s+in)\b"
         r".*\b(?:both|all|them|it|that|those|these|results?|outputs?|everything|files?|contents?|clipboard)\b",
         re.IGNORECASE,
     )
@@ -325,8 +325,8 @@ class RulePlanner(PlannerStrategy):
         """
         match = re.match(
             self._LEAD + r"(?:summari[sz]e|explain|describe|analy[sz]e|review|"
-            r"tell\s+me\s+about|what(?:'s|\s+is)\s+in)\s+(?:the\s+)?(?:file\s+)?"
-            r"(\"[^\"]+\"|'[^']+'|[^\s]+)\s*[.?!]?$",
+            r"tell\s+me\s+(?:about|what(?:'s|\s+is)\s+in)|what(?:'s|\s+is)\s+in)\s+(?:the\s+)?(?:file\s+)?"
+            r"(\"[^\"]+\"|'[^']+'|[^\s]+?)\s*[.?!]*$",
             normalized_input.strip(),
             re.IGNORECASE,
         )
@@ -371,7 +371,9 @@ class RulePlanner(PlannerStrategy):
             return (quoted.group(1) or quoted.group(2)).strip()
         text = cls._PATH_TRAILING_CLAUSE.sub("", text)
         text = re.sub(r"^(?:the\s+)?(?:file|document|folder|directory)\s+(?:named\s+|called\s+)?", "", text, flags=re.IGNORECASE)
+        text = text.rstrip(".?!,;: ").strip()
         text = re.sub(r"\s+(?:please|now|for me)\s*$", "", text, flags=re.IGNORECASE).strip()
+        text = text.rstrip(".?!,;: ").strip()
         if re.fullmatch(
             r"(?:the\s+)?(?:current|working)(?:\s+(?:directory|folder|workspace))?|here|(?:the\s+)?workspace",
             text, flags=re.IGNORECASE,
@@ -695,7 +697,7 @@ class RulePlanner(PlannerStrategy):
 
         # ── Filesystem: read file ─────────────────────────────────
         file_match = re.match(
-            self._LEAD + r"(?:read|cat|view)(?:\s+(?:the\s+)?file)?\s+(.+)",
+            self._LEAD + r"(?:(?:read|cat|view)(?:\s+(?:the\s+)?file)?|open\s+(?:the\s+)?file)\s+(.+)",
             normalized_input.strip(),
             re.IGNORECASE,
         )
