@@ -121,3 +121,48 @@ def test_workflow_view_shows_all_steps_and_muted_disabled_stop(qapp) -> None:
     assert len(view._cards) == 2
 
 
+def test_sidebar_uses_svg_icons_instead_of_text_glyphs(qapp) -> None:
+    from app.gui.widgets.sidebar import Sidebar
+
+    sidebar = Sidebar()
+    glyphs = set("◉◈▣⌁⚙🗑◀▶")
+    for btn, label in (
+        (sidebar.chat_btn, "Chat"),
+        (sidebar.workflows_btn, "Workflows"),
+        (sidebar.artifacts_btn, "Artifacts"),
+        (sidebar.activity_btn, "Activity"),
+        (sidebar.settings_btn, "Settings"),
+        (sidebar.clear_btn, "Clear Session"),
+        (sidebar.collapse_btn, "Collapse"),
+    ):
+        assert not btn.icon().isNull()
+        assert btn.text() == label
+        assert not (set(btn.text()) & glyphs)
+
+
+def test_top_bar_simplified_to_model_chip_and_status_dot(qapp) -> None:
+    from app.gui.widgets.top_bar import TopBar
+
+    top_bar = TopBar()
+    top_bar.update_status({
+        "ollama_connected": True,
+        "model_name": "llama3.2:1b",
+        "policy_version": "1.0",
+        "tools_ready": 6,
+        "workflow_status": "Idle",
+    })
+
+    assert top_bar.model_chip.isVisibleTo(top_bar)
+    assert "llama3.2:1b" in top_bar.model_chip.text()
+    assert top_bar.status_dot.isVisibleTo(top_bar)
+    assert top_bar.refresh_btn.isVisibleTo(top_bar)
+    assert not top_bar.refresh_btn.icon().isNull()
+
+    # Engineering status pills are hidden from the primary bar.
+    assert not top_bar.local_badge.isVisibleTo(top_bar)
+    assert not top_bar.policy_status.isVisibleTo(top_bar)
+    assert not top_bar.tools_status.isVisibleTo(top_bar)
+    assert not top_bar.workflow_status.isVisibleTo(top_bar)
+
+
+

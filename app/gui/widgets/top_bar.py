@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.config.settings import MODEL_NAME
+from app.gui.icons import IconName, load_svg_icon
 from app.gui.theme import Theme
 
 
@@ -60,51 +61,42 @@ class TopBar(QWidget):
 
         layout.addStretch()
 
-        # ── Status Indicators ───────────────────────────────────────
-        # 1. Local-Only Privacy Badge
+        # ── Simplified Status: Status Dot + Model Chip ──────────────
+        self.status_dot = QLabel()
+        self.status_dot.setFixedSize(10, 10)
+        self.status_dot.setStyleSheet(
+            f"background-color: {Theme.TEXT_MUTED}; border-radius: 5px;"
+        )
+        self.status_dot.setToolTip("Local model connection status")
+        layout.addWidget(self.status_dot)
+
+        self.model_chip = QLabel(f"Model: {MODEL_NAME}")
+        self.model_chip.setObjectName("StatusPill")
+        self.model_chip.setStyleSheet(
+            f"background-color: {Theme.BG_CARD}; color: {Theme.TEXT_PRIMARY}; "
+            f"border: 1px solid {Theme.BORDER_SUBTLE}; border-radius: 10px; "
+            f"padding: 3px 10px; font-size: 11px; font-weight: 600;"
+        )
+        self.model_chip.setToolTip("All computation and inference run locally on your machine.")
+        layout.addWidget(self.model_chip)
+
+        # Hidden compatibility status attributes (kept off primary bar)
         self.local_badge = QLabel("● LOCAL")
-        self.local_badge.setObjectName("StatusPill")
-        self.local_badge.setStyleSheet(
-            f"background-color: {Theme.BG_CARD}; color: {Theme.STATUS_ONLINE}; border: 1px solid #065f46; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 600;"
-        )
-        self.local_badge.setToolTip("All computation, planning, and inference runs locally. Zero telemetry/cloud.")
-        layout.addWidget(self.local_badge)
-
-        # 2. Ollama Status
+        self.local_badge.setVisible(False)
         self.ollama_status = QLabel(f"● Ollama: {MODEL_NAME}")
-        self.ollama_status.setObjectName("StatusPill")
-        self.ollama_status.setStyleSheet(
-            f"background-color: {Theme.BG_CARD}; color: {Theme.TEXT_SECONDARY}; border: 1px solid {Theme.BORDER_SUBTLE}; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 500;"
-        )
-        layout.addWidget(self.ollama_status)
-
-        # 3. Policy Engine Status
+        self.ollama_status.setVisible(False)
         self.policy_status = QLabel("Policy: Active")
-        self.policy_status.setObjectName("StatusPill")
-        self.policy_status.setStyleSheet(
-            f"background-color: {Theme.BG_CARD}; color: {Theme.STATUS_ONLINE}; border: 1px solid {Theme.BORDER_SUBTLE}; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 500;"
-        )
-        layout.addWidget(self.policy_status)
-
-        # 4. Tools Status
+        self.policy_status.setVisible(False)
         self.tools_status = QLabel("Tools: Ready")
-        self.tools_status.setObjectName("StatusPill")
-        self.tools_status.setStyleSheet(
-            f"background-color: {Theme.BG_CARD}; color: {Theme.TEXT_SECONDARY}; border: 1px solid {Theme.BORDER_SUBTLE}; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 500;"
-        )
-        layout.addWidget(self.tools_status)
-
-        # 5. Workflow Status
+        self.tools_status.setVisible(False)
         self.workflow_status = QLabel("Workflow: Idle")
-        self.workflow_status.setObjectName("StatusPill")
-        self.workflow_status.setStyleSheet(
-            f"background-color: {Theme.BG_CARD}; color: {Theme.TEXT_MUTED}; border: 1px solid {Theme.BORDER_SUBTLE}; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 500;"
-        )
-        layout.addWidget(self.workflow_status)
+        self.workflow_status.setVisible(False)
 
         # Refresh Button
-        self.refresh_btn = QPushButton("↻")
+        self.refresh_btn = QPushButton()
         self.refresh_btn.setObjectName("SecondaryButton")
+        self.refresh_btn.setIcon(load_svg_icon(IconName.REFRESH))
+        self.refresh_btn.setIconSize(QSize(14, 14))
         self.refresh_btn.setToolTip("Check Ollama connection & refresh status")
         self.refresh_btn.setFixedSize(28, 28)
         self.refresh_btn.clicked.connect(self.refresh_requested.emit)
@@ -115,15 +107,19 @@ class TopBar(QWidget):
         connected = status.get("ollama_connected", False)
         model = status.get("model_name", MODEL_NAME)
         if connected:
+            self.status_dot.setStyleSheet(
+                f"background-color: {Theme.STATUS_ONLINE}; border-radius: 5px;"
+            )
+            self.status_dot.setToolTip(f"Connected locally to {model}")
+            self.model_chip.setText(f"{model}")
             self.ollama_status.setText(f"● Ollama: {model}")
-            self.ollama_status.setStyleSheet(
-                f"background-color: {Theme.BG_CARD}; color: {Theme.STATUS_ONLINE}; border: 1px solid #065f46; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 500;"
-            )
         else:
-            self.ollama_status.setText("○ Ollama: Disconnected")
-            self.ollama_status.setStyleSheet(
-                f"background-color: {Theme.BG_CARD}; color: {Theme.STATUS_ERROR}; border: 1px solid #7f1d1d; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 500;"
+            self.status_dot.setStyleSheet(
+                f"background-color: {Theme.STATUS_ERROR}; border-radius: 5px;"
             )
+            self.status_dot.setToolTip("Ollama disconnected (check Settings -> Models)")
+            self.model_chip.setText(f"{model} (offline)")
+            self.ollama_status.setText("○ Ollama: Disconnected")
 
         policy_ver = status.get("policy_version", "1.0")
         self.policy_status.setText(f"Policy: Active (v{policy_ver})")
@@ -133,11 +129,3 @@ class TopBar(QWidget):
 
         wf = status.get("workflow_status", "Idle")
         self.workflow_status.setText(f"Workflow: {wf}")
-        if wf == "Running":
-            self.workflow_status.setStyleSheet(
-                f"background-color: {Theme.BG_CARD}; color: {Theme.STATUS_PURPLE}; border: 1px solid #6b21a8; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 600;"
-            )
-        else:
-            self.workflow_status.setStyleSheet(
-                f"background-color: {Theme.BG_CARD}; color: {Theme.TEXT_MUTED}; border: 1px solid {Theme.BORDER_SUBTLE}; border-radius: 10px; padding: 3px 8px; font-size: 11px; font-weight: 500;"
-            )
