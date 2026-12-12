@@ -52,3 +52,30 @@ def test_confirmation_banner_collapses_on_cancellation(qapp) -> None:
     assert not active.cancel_btn.isVisibleTo(active)
     assert active.resolved_label.isVisibleTo(active)
     assert "Cancelled" in active.resolved_label.text()
+
+
+def test_message_card_sizes_from_document_at_real_viewport_width(qapp) -> None:
+    chat = ChatArea()
+    chat.resize(900, 600)
+    chat.show()
+    qapp.processEvents()
+
+    text = (
+        "SentinelAI read README.md safely and summarized the key capabilities "
+        "without exceeding the approved folder boundaries."
+    )
+    chat.finish_assistant_message(text)
+    qapp.processEvents()
+
+    # Locate the newly inserted MessageCard
+    cards = chat.findChildren(type(chat._active_assistant_card) if chat._active_assistant_card else object)
+    from app.gui.widgets.chat_area import MessageCard
+
+    cards = chat.findChildren(MessageCard)
+    assert len(cards) == 1
+    card = cards[0]
+
+    assert card.browser.viewport().width() >= 400
+    assert card.browser.document().textWidth() >= 400
+    assert card.browser.height() < 120
+

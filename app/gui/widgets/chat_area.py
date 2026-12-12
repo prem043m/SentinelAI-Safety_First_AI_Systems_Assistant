@@ -48,8 +48,10 @@ class MessageCard(QFrame):
         self.browser.setOpenExternalLinks(False)
         self.browser.setMarkdown(content)
         self.browser.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.browser.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.browser.document().contentsChanged.connect(self._adjust_height)
         layout.addWidget(self.browser)
+        QTimer.singleShot(0, self._adjust_height)
 
     def set_content(self, text: str) -> None:
         self.browser.setMarkdown(text)
@@ -59,9 +61,21 @@ class MessageCard(QFrame):
         current = self.browser.toPlainText()
         self.set_content(current + token)
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._adjust_height()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._adjust_height()
+
     def _adjust_height(self) -> None:
         doc = self.browser.document()
-        height = int(doc.size().height()) + 16
+        viewport_width = self.browser.viewport().width()
+        if viewport_width <= 0:
+            viewport_width = max(160, self.width() - 24)
+        doc.setTextWidth(float(viewport_width))
+        height = int(doc.size().height()) + 12
         self.browser.setFixedHeight(max(32, height))
 
 
