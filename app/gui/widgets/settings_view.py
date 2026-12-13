@@ -42,7 +42,7 @@ from app.config.settings import (
     OLLAMA_URL,
     REQUEST_TIMEOUT,
 )
-from app.gui.theme import Theme
+from app.gui.theme import ColorTokens, Theme
 from app.policy.version import POLICY_VERSION
 from app.tools.filesystem.sandbox import SandboxValidationError
 
@@ -160,7 +160,11 @@ class SandboxRootRow(QFrame):
 
         if self.root_data.get("writable", False):
             w_badge = QLabel("WRITE")
-            w_badge.setStyleSheet(f"background-color: #1e3a8a; color: {Theme.ACCENT_PRIMARY}; border-radius: 3px; padding: 2px 6px; font-size: 10px; font-weight: 700;")
+            w_badge.setStyleSheet(
+                f"background-color: {ColorTokens.BG_ELEVATED}; color: {ColorTokens.TEXT_ACTIVE}; "
+                f"border: 1px solid {ColorTokens.ACCENT_PRIMARY}; border-radius: 3px; "
+                f"padding: 2px 6px; font-size: 10px; font-weight: 700;"
+            )
             layout.addWidget(w_badge)
 
         if self.root_data.get("deletable", False):
@@ -257,7 +261,9 @@ class SettingsView(QWidget):
         sb_btn_row = QHBoxLayout()
         self.add_root_btn = QPushButton("+ Add Approved Root")
         self.add_root_btn.setObjectName("PrimaryButton")
-        self.add_root_btn.setStyleSheet(f"background-color: {Theme.ACCENT_PRIMARY}; color: #ffffff; font-weight: 600;")
+        self.add_root_btn.setStyleSheet(
+            f"background-color: {Theme.ACCENT_PRIMARY}; color: {ColorTokens.BG_APP}; font-weight: 700;"
+        )
         self.add_root_btn.clicked.connect(self._add_root_dialog)
         sb_btn_row.addWidget(self.add_root_btn)
 

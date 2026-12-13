@@ -45,16 +45,16 @@ class SentinelButton(QPushButton):
         r = Radii.BUTTON
 
         if variant == "primary":
-            icon_color = "#FFFFFF"
+            icon_color = ColorTokens.BG_APP
             qss = (
-                f"QPushButton {{ background-color: {ColorTokens.ACCENT_PRIMARY}; color: #FFFFFF; "
+                f"QPushButton {{ background-color: {ColorTokens.ACCENT_PRIMARY}; color: {ColorTokens.BG_APP}; "
                 f"border: 1px solid {ColorTokens.ACCENT_PRIMARY}; border-radius: {r}px; "
-                f"padding: 7px 14px; font-size: {TypeScale.BODY_PX}px; font-weight: 600; }}"
+                f"padding: 7px 14px; font-size: {TypeScale.BODY_PX}px; font-weight: 700; }}"
                 f"QPushButton:hover {{ background-color: {ColorTokens.ACCENT_PRIMARY_HOVER}; "
                 f"border-color: {ColorTokens.ACCENT_PRIMARY_HOVER}; }}"
                 f"QPushButton:disabled {{ background-color: {ColorTokens.BG_ELEVATED}; "
                 f"color: {ColorTokens.TEXT_MUTED}; border-color: {ColorTokens.BORDER_SUBTLE}; }}"
-                f"QPushButton:focus {{ border: 2px solid {ColorTokens.BORDER_FOCUS}; }}"
+                f"QPushButton:focus {{ border: 2px solid {ColorTokens.TEXT_PRIMARY}; }}"
             )
         elif variant == "danger":
             icon_color = "#FFFFFF"

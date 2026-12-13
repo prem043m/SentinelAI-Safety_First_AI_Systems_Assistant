@@ -7,7 +7,8 @@ import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon, QPixmap
 
 logger = logging.getLogger("SentinelAI.Branding")
 
@@ -30,23 +31,26 @@ def get_branding_asset_path(filename: str) -> Path:
 
 def load_app_icon() -> QIcon:
     """Load the multi-resolution SentinelAI application icon."""
-    ico_path = get_branding_asset_path("sentinelai.ico")
-    if ico_path.exists():
-        icon = QIcon(str(ico_path))
-        if not icon.isNull():
-            return icon
-
-    png_path = get_branding_asset_path("sentinelai.png")
-    if png_path.exists():
-        icon = QIcon(str(png_path))
-        if not icon.isNull():
-            return icon
-
-    svg_path = get_branding_asset_path("sentinelai.svg")
-    if svg_path.exists():
-        return QIcon(str(svg_path))
-
+    for filename in ("sentinelai.ico", "sentinelai-symbol.png", "sentinelai.png", "sentinelai.svg"):
+        path = get_branding_asset_path(filename)
+        if path.exists():
+            icon = QIcon(str(path))
+            if not icon.isNull():
+                return icon
     return QIcon()
+
+
+def load_brand_pixmap(filename: str = "sentinelai-symbol.png", *, height: int | None = None) -> QPixmap:
+    """Load a branding asset as a QPixmap, optionally scaled smoothly to a target height."""
+    path = get_branding_asset_path(filename)
+    if not path.exists():
+        return QPixmap()
+    pixmap = QPixmap(str(path))
+    if pixmap.isNull():
+        return pixmap
+    if height is not None and height > 0 and pixmap.height() != height:
+        return pixmap.scaledToHeight(height, Qt.SmoothTransformation)
+    return pixmap
 
 
 def configure_windows_app_id(app_id: str = APP_USER_MODEL_ID) -> bool:

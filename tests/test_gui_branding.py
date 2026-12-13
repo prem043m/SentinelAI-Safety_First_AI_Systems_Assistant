@@ -15,6 +15,7 @@ from app.gui.branding import (
     configure_windows_app_id,
     get_branding_asset_path,
     load_app_icon,
+    load_brand_pixmap,
 )
 
 
@@ -26,17 +27,34 @@ def qapp():
     return QApplication(sys.argv)
 
 
-def test_branding_assets_exist_and_have_transparency() -> None:
-    for filename in ("sentinelai.ico", "sentinelai.png", "sentinelai.svg"):
+def test_branding_assets_exist_and_have_transparency(qapp) -> None:
+    required_assets = (
+        "sentinelai.ico",
+        "sentinelai.png",
+        "sentinelai-symbol.png",
+        "sentinelai-app-icon.png",
+        "sentinelai-logo-dark.png",
+        "sentinelai-logo-light.png",
+        "sentinelai-monochrome-white.png",
+        "sentinelai-monochrome-black.png",
+        "favicon.png",
+        "sentinelai.svg",
+    )
+    for filename in required_assets:
         path = get_branding_asset_path(filename)
         assert path.exists(), f"Missing branding asset: {path}"
         assert path.stat().st_size > 0
 
-    png = QImage(str(get_branding_asset_path("sentinelai.png")))
-    assert not png.isNull()
-    assert png.hasAlphaChannel()
-    # Top-left outer pixel must be transparent (alpha == 0), not a white rectangle.
-    assert png.pixelColor(0, 0).alpha() == 0
+    for sym_name in ("sentinelai.png", "sentinelai-symbol.png", "favicon.png"):
+        png = QImage(str(get_branding_asset_path(sym_name)))
+        assert not png.isNull()
+        assert png.hasAlphaChannel()
+        # Top-left outer pixel must be transparent (alpha == 0), not a solid rectangle.
+        assert png.pixelColor(0, 0).alpha() == 0
+
+    scaled = load_brand_pixmap("sentinelai-symbol.png", height=24)
+    assert not scaled.isNull()
+    assert scaled.height() == 24
 
 
 def test_ico_contains_all_required_resolutions(qapp) -> None:

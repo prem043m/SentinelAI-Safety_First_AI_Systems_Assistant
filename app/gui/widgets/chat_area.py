@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QScrollArea,
     QTextBrowser,
     QVBoxLayout,
@@ -16,7 +17,8 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.history import ExecutionRecord
-from app.gui.theme import Theme
+from app.gui.branding import load_app_icon, load_brand_pixmap
+from app.gui.theme import ColorTokens, Radii, Spacing, Theme, TypeScale
 from app.gui.widgets.confirmation_dialog import ConfirmationBanner
 from app.gui.widgets.trace_widget import TraceWidget
 
@@ -39,7 +41,7 @@ class MessageCard(QFrame):
         sender_txt = "You" if self.is_user else "SentinelAI"
         hdr = QLabel(sender_txt)
         hdr.setStyleSheet(
-            f"font-size: 11px; font-weight: 700; color: {'#93c5fd' if self.is_user else Theme.ACCENT_PRIMARY};"
+            f"font-size: 11px; font-weight: 700; color: {ColorTokens.TEXT_ACTIVE if self.is_user else Theme.ACCENT_PRIMARY};"
         )
         layout.addWidget(hdr)
 
@@ -79,11 +81,98 @@ class MessageCard(QFrame):
         self.browser.setFixedHeight(max(32, height))
 
 
+class ChatWelcomeWidget(QFrame):
+    """Lightweight Mercury-themed welcome screen shown when the chat stream is empty."""
+
+    prompt_selected = Signal(str)
+
+    _EXAMPLE_PROMPTS = (
+        "What capabilities do you have?",
+        "List files in my workspace",
+        "Summarize README.md",
+        "Read my clipboard",
+    )
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("ChatWelcomeWidget")
+        self.setStyleSheet(
+            f"#ChatWelcomeWidget {{ background-color: {ColorTokens.BG_SURFACE}; "
+            f"border: 1px solid {ColorTokens.BORDER_DEFAULT}; border-radius: {Radii.CARD}px; }}"
+        )
+        self.setMaximumWidth(640)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(Spacing.XL, Spacing.XL, Spacing.XL, Spacing.XL)
+        layout.setSpacing(Spacing.MD)
+        layout.setAlignment(Qt.AlignCenter)
+
+        logo_lbl = QLabel(self)
+        logo_lbl.setAlignment(Qt.AlignCenter)
+        px = load_brand_pixmap("sentinelai-symbol.png", height=56)
+        if px.isNull():
+            px = load_app_icon().pixmap(56, 56)
+        logo_lbl.setPixmap(px)
+        logo_lbl.setStyleSheet("background: transparent; border: none;")
+        layout.addWidget(logo_lbl)
+
+        title_lbl = QLabel(
+            f'<span style="color:{ColorTokens.TEXT_SECONDARY};">SENTINEL</span>'
+            f'<span style="color:{ColorTokens.TEXT_PRIMARY};">AI</span>',
+            self,
+        )
+        title_lbl.setAlignment(Qt.AlignCenter)
+        title_lbl.setStyleSheet(
+            f"font-size: {TypeScale.PAGE_TITLE_PX}px; font-weight: 800; "
+            f"letter-spacing: 1.5px; background: transparent; border: none;"
+        )
+        layout.addWidget(title_lbl)
+
+        desc_lbl = QLabel(
+            "Local-first desktop assistant with Archon filesystem sandboxing "
+            "and policy-gated tool execution. Ask a question or choose a prompt below.",
+            self,
+        )
+        desc_lbl.setAlignment(Qt.AlignCenter)
+        desc_lbl.setWordWrap(True)
+        desc_lbl.setStyleSheet(
+            f"color: {ColorTokens.TEXT_SECONDARY}; font-size: {TypeScale.BODY_PX}px; "
+            f"background: transparent; border: none;"
+        )
+        layout.addWidget(desc_lbl)
+
+        prompts_wrap = QWidget(self)
+        prompts_wrap.setStyleSheet("background: transparent; border: none;")
+        prompts_layout = QVBoxLayout(prompts_wrap)
+        prompts_layout.setContentsMargins(0, Spacing.SM, 0, 0)
+        prompts_layout.setSpacing(Spacing.SM)
+
+        chip_qss = (
+            f"QPushButton {{ background-color: {ColorTokens.BG_ELEVATED}; color: {ColorTokens.TEXT_PRIMARY}; "
+            f"border: 1px solid {ColorTokens.BORDER_DEFAULT}; border-radius: {Radii.BUTTON}px; "
+            f"padding: 10px 14px; font-size: {TypeScale.BODY_PX}px; text-align: left; }}"
+            f"QPushButton:hover {{ background-color: {ColorTokens.BG_HOVER}; "
+            f"border-color: {ColorTokens.ACCENT_PRIMARY}; color: {ColorTokens.TEXT_ACTIVE}; }}"
+            f"QPushButton:focus {{ border: 1px solid {ColorTokens.BORDER_FOCUS}; }}"
+        )
+        for prompt_text in self._EXAMPLE_PROMPTS:
+            btn = QPushButton(f"→  {prompt_text}", prompts_wrap)
+            btn.setMinimumHeight(38)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setAccessibleName(f"Example prompt: {prompt_text}")
+            btn.setStyleSheet(chip_qss)
+            btn.clicked.connect(lambda _checked=False, p=prompt_text: self.prompt_selected.emit(p))
+            prompts_layout.addWidget(btn)
+
+        layout.addWidget(prompts_wrap)
+
+
 class ChatArea(QScrollArea):
     """Scrollable conversation container supporting streaming and trace cards."""
 
     approval_submitted = Signal()
     cancellation_submitted = Signal()
+    prompt_selected = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -95,6 +184,10 @@ class ChatArea(QScrollArea):
         self._layout = QVBoxLayout(self._container)
         self._layout.setContentsMargins(20, 16, 20, 16)
         self._layout.setSpacing(16)
+
+        self._welcome_widget = ChatWelcomeWidget(self._container)
+        self._welcome_widget.prompt_selected.connect(self.prompt_selected.emit)
+        self._layout.addWidget(self._welcome_widget, 0, Qt.AlignHCenter)
         self._layout.addStretch()
 
         self.setWidget(self._container)
@@ -203,7 +296,9 @@ class ChatArea(QScrollArea):
 
         err_card = QFrame()
         err_card.setObjectName("ContentCard")
-        err_card.setStyleSheet(f"background-color: #261214; border-left: 4px solid {Theme.STATUS_ERROR};")
+        err_card.setStyleSheet(
+            f"background-color: #241217; border: 1px solid #7F1D1D; border-left: 4px solid {Theme.STATUS_ERROR};"
+        )
         err_layout = QVBoxLayout(err_card)
 
         hdr = QLabel(f"<b>Error</b> (Request ID: {request_id})")
@@ -219,16 +314,20 @@ class ChatArea(QScrollArea):
         self._scroll_to_bottom()
 
     def clear_chat(self) -> None:
-        """Clear all conversation cards from the view."""
-        while self._layout.count() > 1:
-            item = self._layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        """Clear all conversation cards from the view and restore the welcome card."""
+        for idx in range(self._layout.count() - 1, -1, -1):
+            item = self._layout.itemAt(idx)
+            widget = item.widget() if item is not None else None
+            if widget is not None and widget is not self._welcome_widget:
+                self._layout.takeAt(idx)
+                widget.deleteLater()
         self._active_assistant_card = None
         self._active_confirmation_banner = None
         self._last_user_row = None
+        self._welcome_widget.setVisible(True)
 
     def _insert_widget(self, widget: QWidget) -> None:
+        self._welcome_widget.setVisible(False)
         # Insert above the bottom stretch spacer
         idx = max(0, self._layout.count() - 1)
         self._layout.insertWidget(idx, widget)

@@ -47,6 +47,7 @@ class Composer(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("ComposerContainer")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._current_state = AppState.IDLE
         self._init_ui()
 
@@ -60,8 +61,9 @@ class Composer(QWidget):
         layout.addWidget(self.input_edit, 1)
 
         # Dynamic Action Button
-        self.action_btn = QPushButton("Send")
+        self.action_btn = QPushButton("Send", self)
         self.action_btn.setObjectName("PrimaryButton")
+        self.action_btn.setCursor(Qt.PointingHandCursor)
         self.action_btn.setFixedSize(90, 42)
         self.action_btn.clicked.connect(self._on_action_clicked)
         layout.addWidget(self.action_btn)

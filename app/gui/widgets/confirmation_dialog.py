@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.gui.theme import Theme
+from app.gui.theme import ColorTokens, Theme
 
 
 class ConfirmationBanner(QFrame):
@@ -101,7 +101,9 @@ class ConfirmationBanner(QFrame):
 
         self.approve_btn = QPushButton("Approve && Continue")
         self.approve_btn.setObjectName("PrimaryButton")
-        self.approve_btn.setStyleSheet(f"background-color: {Theme.STATUS_WARNING}; color: #000000; font-weight: 700;")
+        self.approve_btn.setStyleSheet(
+            f"background-color: {Theme.STATUS_WARNING}; color: {ColorTokens.BG_APP}; font-weight: 700;"
+        )
         self.approve_btn.clicked.connect(self._on_approve)
         btn_layout.addWidget(self.approve_btn)
 
