@@ -7,34 +7,103 @@ clean card layouts, high-contrast typography, and explicit status states.
 from __future__ import annotations
 
 
+class ColorTokens:
+    """Authoritative v5.1 dark enterprise desktop color tokens."""
+
+    BG_APP = "#0B0F17"
+    BG_SIDEBAR = "#101722"
+    BG_SURFACE = "#151E2B"
+    BG_ELEVATED = "#1B2635"
+    BG_HOVER = "#202D3F"
+
+    BORDER_DEFAULT = "#263344"
+    BORDER_SUBTLE = "#1D2938"
+    BORDER_FOCUS = "#3B82F6"
+
+    TEXT_PRIMARY = "#E8EDF5"
+    TEXT_SECONDARY = "#94A3B8"
+    TEXT_MUTED = "#64748B"
+
+    ACCENT_PRIMARY = "#3B82F6"
+    ACCENT_PRIMARY_HOVER = "#60A5FA"
+    ACCENT_SECONDARY = "#22D3EE"
+
+    STATUS_SUCCESS = "#22C55E"
+    STATUS_WARNING = "#F59E0B"
+    STATUS_ERROR = "#EF4444"
+
+
+class TypeScale:
+    """Typography scale and font families (v5.1 Section 3)."""
+
+    UI_FONT = (
+        "'Segoe UI', 'Segoe UI Variable', 'Inter', -apple-system, "
+        "BlinkMacSystemFont, 'Helvetica Neue', sans-serif"
+    )
+    MONO_FONT = "'JetBrains Mono', 'Cascadia Code', 'Consolas', 'Courier New', monospace"
+
+    PAGE_TITLE_PX = 18
+    SECTION_HEADER_PX = 13
+    CARD_TITLE_PX = 13
+    BODY_PX = 13
+    CAPTION_PX = 11
+
+
+class Spacing:
+    """Consistent 4px-grid spacing tokens."""
+
+    XS = 4
+    SM = 8
+    MD = 12
+    LG = 16
+    XL = 24
+    XXL = 32
+
+
+class Radii:
+    """Corner radius tokens (v5.1 Section 3)."""
+
+    PILL = 4
+    BUTTON = 6
+    ITEM = 6
+    CARD = 8
+    POPOVER = 8
+    COMPOSER = 12
+    BUBBLE = 12
+
+
 class Theme:
     """Color palette and layout constants for Sentinel Command Center."""
 
-    # Surfaces
-    BG_BASE = "#0b0e14"
-    BG_SURFACE = "#111620"
-    BG_CARD = "#171e2c"
-    BG_CARD_HOVER = "#1c2536"
-    BG_INPUT = "#0e131d"
-    BORDER_SUBTLE = "#232d3f"
-    BORDER_FOCUS = "#3b82f6"
+    # Surfaces (mapped to v5.1 tokens while preserving existing attribute names)
+    BG_BASE = ColorTokens.BG_APP
+    BG_SIDEBAR = ColorTokens.BG_SIDEBAR
+    BG_SURFACE = ColorTokens.BG_SURFACE
+    BG_CARD = ColorTokens.BG_SURFACE
+    BG_CARD_HOVER = ColorTokens.BG_HOVER
+    BG_ELEVATED = ColorTokens.BG_ELEVATED
+    BG_INPUT = ColorTokens.BG_APP
+    BORDER_DEFAULT = ColorTokens.BORDER_DEFAULT
+    BORDER_SUBTLE = ColorTokens.BORDER_SUBTLE
+    BORDER_FOCUS = ColorTokens.BORDER_FOCUS
 
     # Text
-    TEXT_PRIMARY = "#f1f5f9"
-    TEXT_SECONDARY = "#94a3b8"
-    TEXT_MUTED = "#64748b"
+    TEXT_PRIMARY = ColorTokens.TEXT_PRIMARY
+    TEXT_SECONDARY = ColorTokens.TEXT_SECONDARY
+    TEXT_MUTED = ColorTokens.TEXT_MUTED
 
     # Accents & Semantics
-    ACCENT_PRIMARY = "#3b82f6"       # Sentinel Blue
-    ACCENT_HOVER = "#60a5fa"
-    STATUS_ONLINE = "#10b981"        # Emerald Green
-    STATUS_WARNING = "#f59e0b"       # Amber
-    STATUS_ERROR = "#ef4444"         # Ruby Red
+    ACCENT_PRIMARY = ColorTokens.ACCENT_PRIMARY
+    ACCENT_HOVER = ColorTokens.ACCENT_PRIMARY_HOVER
+    ACCENT_SECONDARY = ColorTokens.ACCENT_SECONDARY
+    STATUS_ONLINE = ColorTokens.STATUS_SUCCESS
+    STATUS_WARNING = ColorTokens.STATUS_WARNING
+    STATUS_ERROR = ColorTokens.STATUS_ERROR
     STATUS_PURPLE = "#8b5cf6"        # Workflow Purple
 
     # Typography
-    FONT_FAMILY = "Segoe UI, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif"
-    MONO_FONT = "'Cascadia Code', 'Consolas', 'Courier New', monospace"
+    FONT_FAMILY = TypeScale.UI_FONT
+    MONO_FONT = TypeScale.MONO_FONT
 
 
 COMMAND_CENTER_STYLESHEET = f"""
@@ -257,5 +326,20 @@ QTextBrowser {{
     border-left: 4px solid {Theme.STATUS_WARNING};
     border-radius: 8px;
     padding: 12px 16px;
+}}
+
+/* ── Tooltips & Focus Rings ──────────────────────────────────── */
+QToolTip {{
+    background-color: {ColorTokens.BG_ELEVATED};
+    color: {ColorTokens.TEXT_PRIMARY};
+    border: 1px solid {ColorTokens.BORDER_DEFAULT};
+    border-radius: {Radii.BUTTON}px;
+    padding: 6px 10px;
+    font-size: 12px;
+}}
+
+QPushButton:focus, QLineEdit:focus, QPlainTextEdit:focus {{
+    outline: none;
+    border: 1px solid {ColorTokens.BORDER_FOCUS};
 }}
 """
