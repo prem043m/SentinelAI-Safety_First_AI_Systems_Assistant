@@ -82,7 +82,8 @@ class ConfirmationBanner(QFrame):
         self._main_layout.addWidget(self._op_lbl)
 
         self._reason_lbl = QLabel(
-            "Reason: PolicyEngine requires explicit user confirmation before this operation executes."
+            "Reason: PolicyEngine requires explicit user confirmation before this operation executes. "
+            "Approval is bound to this exact request and expires after 300s."
         )
         self._reason_lbl.setWordWrap(True)
         self._reason_lbl.setStyleSheet(f"color: {Theme.TEXT_MUTED}; font-size: 11px; background: transparent; border: none;")

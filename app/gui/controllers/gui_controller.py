@@ -110,6 +110,7 @@ class GuiController(QObject):
     error_occurred = Signal(str, str)
     sandbox_updated = Signal()
     quiz_started = Signal(object)  # QuizSession
+    lifecycle_updated = Signal(object)  # ExecutionLifecycleRecord
 
     def __init__(self, controller: AssistantController | None = None) -> None:
         super().__init__()
@@ -258,6 +259,18 @@ class GuiController(QObject):
         return self._start_worker(
             action=lambda n=nonce: self.controller.resolve_confirmation(n, False),
         )
+
+    def retry_execution(self, execution_id: str) -> bool:
+        """Safely retry an eligible execution through RecoveryEngine + PolicyEngine."""
+        return self._start_worker(
+            action=lambda eid=execution_id: self.controller.retry_execution(eid),
+        )
+
+    def get_incomplete_executions(self) -> list[Any]:
+        """Return incomplete/interrupted executions from previous sessions (never auto-replayed)."""
+        if hasattr(self.controller, "get_incomplete_executions"):
+            return self.controller.get_incomplete_executions()
+        return []
 
     def warm_up(self) -> dict[str, Any]:
         """Check active LLM provider connectivity and model health status."""
@@ -458,6 +471,9 @@ class GuiController(QObject):
         quiz_session = getattr(self.controller, "last_quiz_session", None)
         if quiz_session is not None:
             self.quiz_started.emit(quiz_session)
+        lc = getattr(self.controller, "last_lifecycle_record", None)
+        if lc is not None:
+            self.lifecycle_updated.emit(lc)
         self.set_state(AppState.IDLE)
 
     def _handle_error(self, message: str, request_id: str) -> None:

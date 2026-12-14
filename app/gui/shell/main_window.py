@@ -254,12 +254,14 @@ class ShellMainWindow(QMainWindow):
         self.chat_area.cancellation_submitted.connect(self.controller.cancel_confirmation)
         self.chat_area.prompt_selected.connect(self._handle_prompt_selected)
         self.chat_area.retry_requested.connect(self._handle_user_message)
+        self.chat_area.lifecycle_retry_requested.connect(self.controller.retry_execution)
         self.chat_area.quiz_restart_requested.connect(lambda: self._use_command_in_chat("/quiz"))
 
         self.controller.state_changed.connect(self.composer.update_state)
         self.controller.token_received.connect(self.chat_area.append_stream_token)
         self.controller.response_completed.connect(self._on_response_completed)
         self.controller.quiz_started.connect(self.chat_area.show_quiz_card)
+        self.controller.lifecycle_updated.connect(self._on_lifecycle_updated)
         self.controller.confirmation_requested.connect(self._on_confirmation_requested)
         self.controller.status_updated.connect(self._on_status_updated)
         self.controller.error_occurred.connect(self.chat_area.show_error)
@@ -288,6 +290,10 @@ class ShellMainWindow(QMainWindow):
         self.top_bar.update_status(status)
         self.status_bar.update_status(status)
         self.home_view.update_status(status)
+
+    def _on_lifecycle_updated(self, record: object) -> None:
+        self.chat_area.show_lifecycle_card(record)
+        self.workspace_view.update_execution_context(record)
 
     def _on_splitter_moved(self, _pos: int, _index: int) -> None:
         sizes = self.splitter.sizes()

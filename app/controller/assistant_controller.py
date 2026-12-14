@@ -23,7 +23,14 @@ if TYPE_CHECKING:
 
 from app.audit.store import AuditStore
 from app.context.manager import ContextManager, PendingConfirmation
-from app.core.history import ExecutionHistory, ExecutionRecord, normalize_outcome
+from app.core.history import ExecutionHistory, ExecutionOutcome, ExecutionRecord, normalize_outcome
+from app.core.lifecycle import (
+    ExecutionLifecycleRecord,
+    FailureCategory,
+    LifecycleState,
+    classify_failure,
+)
+from app.core.recovery import ExecutionCheckpointStore, RecoveryEngine
 from app.core.logger import RequestLogger
 from app.core.request_context import generate_request_id, request_id_scope
 from app.core.timing import clear_timings, get_timings, record_timing, timer_scope, get_metadata, record_metadata
@@ -68,6 +75,7 @@ class AssistantController:
         history: ExecutionHistory | None = None,
         authority: ArchonAuthority | None = None,
         audit: AuditStore | None = None,
+        checkpoint_store: ExecutionCheckpointStore | None = None,
     ) -> None:
         self.context_manager = context_manager or ContextManager()
         self.planner = planner or Planner()
@@ -117,11 +125,19 @@ class AssistantController:
         self._confirmation_lock = threading.Lock()
         self._pending_quiz: bool = False
         self._last_quiz_session: Any = None
+        self.recovery_engine = RecoveryEngine(checkpoint_store)
+        self._lifecycle_records: dict[str, ExecutionLifecycleRecord] = {}
+        self._last_lifecycle_record: ExecutionLifecycleRecord | None = None
 
     @property
     def last_quiz_session(self) -> Any:
         """The QuizSession created during the most recent request, if any."""
         return self._last_quiz_session
+
+    @property
+    def last_lifecycle_record(self) -> ExecutionLifecycleRecord | None:
+        """The ExecutionLifecycleRecord finalized for the most recent request."""
+        return self._last_lifecycle_record
 
     @property
     def authority(self) -> ArchonAuthority:
@@ -797,6 +813,102 @@ class AssistantController:
         self.history.add_record(record)
         if self.audit is not None:
             self.audit.append(record)
+        self._record_lifecycle_snapshot(record, result=result, confirmation_status=confirmation_status, risk_status=risk_status)
+
+    def _record_lifecycle_snapshot(
+        self,
+        record: ExecutionRecord,
+        *,
+        result: Any,
+        confirmation_status: str,
+        risk_status: str,
+    ) -> None:
+        lc = ExecutionLifecycleRecord.create_default(record.request_id, record.raw_message)
+        if record.plan is not None:
+            lc.intent = str(getattr(record.plan, "intent", "") or "")
+            lc.tool = str(getattr(record.plan, "tool", "") or "")
+        lc.risk_level = risk_status if risk_status and risk_status != "N/A" else "LOW"
+
+        eff = record.effective_outcome
+        lc.set_step_state("planning", "completed", result_summary=f"Intent: {lc.intent or 'chat'}")
+        lc.set_step_state("validation", "completed" if eff != ExecutionOutcome.UNSUPPORTED else "failed")
+
+        if record.policy_decision is not None:
+            allowed = bool(getattr(record.policy_decision, "allowed", False))
+            lc.set_step_state(
+                "authorization",
+                "completed" if allowed else "failed",
+                result_summary=str(getattr(record.policy_decision, "reason", "") or ""),
+            )
+        else:
+            lc.set_step_state("authorization", "skipped")
+
+        if eff == ExecutionOutcome.AWAITING_CONFIRMATION:
+            lc.set_step_state("approval", "active", result_summary="Awaiting user decision")
+            lc.state = LifecycleState.AWAITING_APPROVAL
+            pending = self.context_manager.pending_confirmation
+            if pending is not None:
+                lc.approval_nonce = pending.nonce
+                lc.approval_expires_at = pending.timestamp + self.CONFIRMATION_TTL_SECONDS
+                lc.plan_hash = pending.plan_hash
+        elif confirmation_status in ("ACCEPTED", "REJECTED", "EXPIRED"):
+            lc.set_step_state(
+                "approval",
+                "completed" if confirmation_status == "ACCEPTED" else "failed",
+                result_summary=f"Approval {confirmation_status.lower()}",
+            )
+        else:
+            lc.set_step_state("approval", "skipped")
+
+        res_msg = str(getattr(result, "message", "") or "")
+        if eff in (ExecutionOutcome.SUCCEEDED, ExecutionOutcome.ANSWERED, ExecutionOutcome.PARTIALLY_SUCCEEDED):
+            lc.set_step_state("execution", "completed", result_summary=res_msg)
+            lc.set_step_state("observation", "completed")
+            lc.set_step_state("completion", "completed")
+            lc.state = LifecycleState.SUCCEEDED
+            lc.result_summary = res_msg[:300]
+        elif eff == ExecutionOutcome.CANCELLED:
+            lc.set_step_state("execution", "failed", error_message="Cancelled")
+            lc.set_step_state("completion", "failed", error_message="Cancelled")
+            lc.state = LifecycleState.CANCELLED
+            if confirmation_status == "EXPIRED":
+                lc.failure_category = FailureCategory.APPROVAL_EXPIRED
+                lc.failure_explanation = "Approval expired before execution."
+        elif eff == ExecutionOutcome.DENIED:
+            lc.set_step_state("completion", "failed", error_message=res_msg or "Denied")
+            lc.state = LifecycleState.REJECTED
+            lc.failure_category = (
+                FailureCategory.APPROVAL_REJECTED
+                if confirmation_status == "REJECTED"
+                else classify_failure(res_msg, outcome=eff.value)
+            )
+            lc.failure_explanation = res_msg or "Operation was denied."
+        elif eff != ExecutionOutcome.AWAITING_CONFIRMATION:
+            lc.set_step_state("execution", "failed", error_message=res_msg)
+            lc.set_step_state("completion", "failed", error_message=res_msg)
+            lc.state = LifecycleState.FAILED
+            lc.failure_category = classify_failure(res_msg, outcome=eff.value)
+            lc.failure_explanation = res_msg or "Execution failed."
+
+        self._lifecycle_records[lc.execution_id] = lc
+        self._last_lifecycle_record = lc
+        self.recovery_engine.store.save(lc)
+
+    def get_lifecycle_record(self, execution_id: str) -> ExecutionLifecycleRecord | None:
+        return self._lifecycle_records.get(execution_id) or self.recovery_engine.store.get(execution_id)
+
+    def get_incomplete_executions(self) -> list[ExecutionLifecycleRecord]:
+        return self.recovery_engine.store.mark_interrupted_on_startup()
+
+    def retry_execution(self, execution_id: str) -> str:
+        """Safely retry an eligible idempotent execution after revalidating policy."""
+        rec = self.get_lifecycle_record(execution_id)
+        if rec is None:
+            return f"Execution '{execution_id}' was not found."
+        assessment = self.recovery_engine.begin_recovery(rec)
+        if not assessment.eligible:
+            return f"Recovery blocked: {assessment.reason}"
+        return self.process_message(rec.user_request)
 
     def warm_up(self) -> dict[str, Any]:
         """Verify LLM connection status and warm/load the model.
