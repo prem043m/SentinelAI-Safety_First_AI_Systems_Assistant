@@ -16,7 +16,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QSettings, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -184,6 +184,10 @@ class SandboxRootRow(QFrame):
 class SettingsView(QWidget):
     """View displaying active system configuration, security policies, sandbox roots, and diagnostics."""
 
+    details_mode_changed = Signal(str)
+
+    _KEY_EXECUTION_DETAILS_MODE = "chat/execution_details_mode"
+
     def __init__(
         self,
         controller: GuiController | None = None,
@@ -277,6 +281,47 @@ class SettingsView(QWidget):
         self.sandbox_layout.addLayout(sb_btn_row)
 
         layout.addWidget(sandbox_card)
+
+        # ── Section 1b: Chat Execution Details ──────────────────────
+        exec_ui_card = QFrame()
+        exec_ui_card.setObjectName("ContentCard")
+        exec_ui_layout = QVBoxLayout(exec_ui_card)
+        exec_ui_layout.setSpacing(8)
+
+        exec_ui_hdr = QLabel("<b>Chat Execution Details</b>")
+        exec_ui_hdr.setStyleSheet(f"font-size: 13px; color: {Theme.ACCENT_PRIMARY}; background: transparent; border: none;")
+        exec_ui_layout.addWidget(exec_ui_hdr)
+
+        exec_ui_desc = QLabel(
+            "Controls when the inline Details drawer (timeline & execution trace) expands in Chat. "
+            "Auto expands only for pending approvals, active multi-step tasks, or failures."
+        )
+        exec_ui_desc.setWordWrap(True)
+        exec_ui_desc.setStyleSheet(f"color: {Theme.TEXT_MUTED}; font-size: 11px; background: transparent; border: none;")
+        exec_ui_layout.addWidget(exec_ui_desc)
+
+        det_row = QHBoxLayout()
+        det_lbl = QLabel("Auto-expand Details:")
+        det_lbl.setStyleSheet("background: transparent; border: none;")
+        det_row.addWidget(det_lbl)
+
+        self.details_mode_combo = QComboBox()
+        self.details_mode_combo.setAccessibleName("Execution Details Mode")
+        self.details_mode_combo.addItems(["Auto", "Always", "Never"])
+        saved_mode = str(QSettings("SentinelAI", "Desktop").value(self._KEY_EXECUTION_DETAILS_MODE, "Auto"))
+        if saved_mode not in ("Auto", "Always", "Never"):
+            saved_mode = "Auto"
+        self.details_mode_combo.setCurrentText(saved_mode)
+        self.details_mode_combo.setStyleSheet(
+            f"QComboBox {{ background-color: {ColorTokens.BG_APP}; color: {ColorTokens.TEXT_PRIMARY}; "
+            f"border: 1px solid {ColorTokens.BORDER_DEFAULT}; border-radius: 6px; padding: 5px 10px; }}"
+        )
+        self.details_mode_combo.currentTextChanged.connect(self._on_details_mode_changed)
+        det_row.addWidget(self.details_mode_combo)
+        det_row.addStretch(1)
+        exec_ui_layout.addLayout(det_row)
+
+        layout.addWidget(exec_ui_card)
 
         # ── Section 2: Models & Providers ───────────────────────────
         ai_card = QFrame()
@@ -420,6 +465,11 @@ class SettingsView(QWidget):
 
         scroll.setWidget(container)
         main_layout.addWidget(scroll, 1)
+
+    def _on_details_mode_changed(self, mode: str) -> None:
+        if mode in ("Auto", "Always", "Never"):
+            QSettings("SentinelAI", "Desktop").setValue(self._KEY_EXECUTION_DETAILS_MODE, mode)
+            self.details_mode_changed.emit(mode)
 
     # ── Archon Sandbox Management Operations ────────────────────────
 

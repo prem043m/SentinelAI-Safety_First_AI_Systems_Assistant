@@ -266,7 +266,7 @@ def test_confirmation_lifecycle_approve_cancel(qapp):
 # ── Test 7: Trace Widget Rendering ───────────────────────────────────────────
 
 def test_collapsible_trace_and_explain_what_happened(qapp):
-    """TraceWidget must render latency numbers and toggle expanded sections."""
+    """TraceWidget must render measured latency and toggle the merged Details box."""
     record = ExecutionRecord(
         request_id="REQ-TEST-42",
         raw_message="Read my clipboard",
@@ -278,19 +278,16 @@ def test_collapsible_trace_and_explain_what_happened(qapp):
 
     trace = TraceWidget(record=record)
     assert "55.5 ms" in trace.status_badge.text()
-    assert "REQ-TEST-42" in trace.req_label.text()
+    assert trace.risk_badge.isHidden()
 
-    # Initially collapsed
-    assert trace.explain_box.isHidden()
-    assert trace.trace_box.isHidden()
+    # Initially collapsed in Auto mode for successful single-step task
+    assert trace.details_box.isHidden()
+    assert trace.details_btn.text() == "Details ▸"
 
-    trace._toggle_explain()
-    assert not trace.explain_box.isHidden()
-    assert trace._is_explain_open is True
-
-    trace._toggle_trace()
-    assert not trace.trace_box.isHidden()
-    assert trace._is_trace_open is True
+    trace._toggle_details()
+    assert not trace.details_box.isHidden()
+    assert trace._is_details_open is True
+    assert trace.details_btn.text() == "Details ▾"
 
 
 # ── Test 8: Artifact Cards ───────────────────────────────────────────────────

@@ -63,10 +63,11 @@ class ExecutionLifecycleCard(QFrame):
         self.state_badge = SentinelBadge(self._record.state.value, tone=state_tone, parent=self)
         hdr.addWidget(self.state_badge)
 
-        risk_tone = "error" if self._record.risk_level in ("HIGH", "CRITICAL") else (
-            "warning" if self._record.risk_level == "MEDIUM" else "neutral"
-        )
-        self.risk_badge = SentinelBadge(f"RISK: {self._record.risk_level}", tone=risk_tone, parent=self)
+        risk_upper = (self._record.risk_level or "LOW").upper()
+        show_risk = risk_upper in ("MEDIUM", "HIGH", "CRITICAL")
+        risk_tone = "error" if risk_upper in ("HIGH", "CRITICAL") else "warning"
+        self.risk_badge = SentinelBadge(f"RISK: {risk_upper}", tone=risk_tone, parent=self)
+        self.risk_badge.setVisible(show_risk)
         hdr.addWidget(self.risk_badge)
         root.addLayout(hdr)
 
@@ -135,9 +136,16 @@ class ExecutionLifecycleCard(QFrame):
             sym, col = icon_map.get(step.state, ("○", ColorTokens.TEXT_MUTED))
             dur = ""
             if step.started_at is not None and step.completed_at is not None:
-                dur = f" ({(step.completed_at - step.started_at) * 1000:.0f} ms)"
-            detail = step.error_message or step.result_summary or step.description
-            lbl = QLabel(f"<span style='color:{col}; font-weight:700;'>{sym}</span> <b>{step.name}</b>{dur}: {detail}", self.timeline_box)
+                ms = (step.completed_at - step.started_at) * 1000.0
+                if ms >= 0.05:
+                    dur = f" ({ms:.0f} ms)"
+            detail = step.error_message or step.result_summary
+            text = (
+                f"<span style='color:{col}; font-weight:700;'>{sym}</span> <b>{step.name}</b>{dur}: {detail}"
+                if detail
+                else f"<span style='color:{col}; font-weight:700;'>{sym}</span> <b>{step.name}</b>{dur}"
+            )
+            lbl = QLabel(text, self.timeline_box)
             lbl.setWordWrap(True)
             lbl.setStyleSheet(
                 f"color: {ColorTokens.TEXT_SECONDARY}; font-size: {TypeScale.CAPTION_PX}px; "
