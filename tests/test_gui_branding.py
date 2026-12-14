@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.gui.branding import (
     APP_USER_MODEL_ID,
+    apply_windows_taskbar_icon,
     configure_windows_app_id,
     get_branding_asset_path,
     load_app_icon,
@@ -100,6 +101,7 @@ def test_entry_point_configures_app_identity_and_windows_app_id(qapp) -> None:
     mock_window = MagicMock()
     with (
         patch.object(gui_main, "configure_windows_app_id") as mock_set_id,
+        patch.object(gui_main, "apply_windows_taskbar_icon") as mock_taskbar_icon,
         patch.object(gui_main, "QApplication", return_value=qapp),
         patch.object(gui_main, "MainWindow", return_value=mock_window),
         patch.object(qapp, "exec", return_value=0),
@@ -110,5 +112,18 @@ def test_entry_point_configures_app_identity_and_windows_app_id(qapp) -> None:
     mock_set_id.assert_called_once_with(APP_USER_MODEL_ID)
     assert qapp.applicationName() == "SentinelAI"
     assert not qapp.windowIcon().isNull()
+    mock_window.setWindowIcon.assert_called_once()
     mock_window.show.assert_called_once()
+    mock_taskbar_icon.assert_called_once_with(mock_window)
     mock_exit.assert_called_once_with(0)
+
+
+def test_apply_windows_taskbar_icon_on_widget(qapp) -> None:
+    from PySide6.QtWidgets import QWidget
+
+    widget = QWidget()
+    widget.show()
+    try:
+        apply_windows_taskbar_icon(widget)
+    finally:
+        widget.close()

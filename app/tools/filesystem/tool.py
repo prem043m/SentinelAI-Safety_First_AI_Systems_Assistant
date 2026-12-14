@@ -380,11 +380,17 @@ class FilesystemTool(Tool):
                     modified_at=modified_at,
                 )
                 results.append(info)
+        except PermissionError:
+            logger.error("List failed (permission denied): '%s'.", directory)
+            return ExecutionResult(
+                success=False,
+                message=f"Permission denied: cannot list '{original_path}'.",
+            )
         except OSError as exc:
             logger.error("List failed (OS error): '%s' — %s", directory, exc)
             return ExecutionResult(
                 success=False,
-                message=f"Cannot list '{original_path}': {exc}"
+                message=f"Cannot list '{original_path}': {exc}",
             )
 
         if sort_by == "size":
@@ -394,16 +400,93 @@ class FilesystemTool(Tool):
         else:
             results.sort(key=lambda x: x.name.lower(), reverse=sort_desc)
 
-        logger.info("List successful: '%s' (%d items).", directory, len(results))
+        total_count = len(results)
+        try:
+            offset = max(0, int(parameters.get("offset", 0)))
+        except (TypeError, ValueError):
+            offset = 0
+        raw_limit = parameters.get("limit", 200)
+        try:
+            limit = max(1, int(raw_limit)) if raw_limit is not None else 200
+        except (TypeError, ValueError):
+            limit = 200
+
+        shown = results[offset : offset + limit]
+        truncated = (offset + len(shown)) < total_count or offset > 0
+
+        display_path = str(directory) if original_path.strip() == "." else original_path
+        message = self._format_directory_listing(
+            display_path,
+            shown,
+            total_count=total_count,
+            offset=offset,
+            truncated=truncated,
+        )
+
+        logger.info("List successful: '%s' (%d items).", directory, total_count)
 
         import dataclasses
         return ExecutionResult(
             success=True,
-            message=f"Successfully listed '{original_path}' ({len(results)} items).",
+            message=message,
             data={
-                "directory_contents": [dataclasses.asdict(i) for i in results]
-            }
+                "directory_contents": [dataclasses.asdict(i) for i in shown],
+                "total_count": total_count,
+                "offset": offset,
+                "limit": limit,
+                "truncated": truncated,
+            },
         )
+
+    @staticmethod
+    def _format_size(size_bytes: int) -> str:
+        if size_bytes < 1024:
+            return f"{size_bytes} B"
+        if size_bytes < 1024 * 1024:
+            return f"{size_bytes / 1024:.1f} KB"
+        return f"{size_bytes / (1024 * 1024):.1f} MB"
+
+    @classmethod
+    def _format_directory_listing(
+        cls,
+        display_path: str,
+        entries: list,
+        *,
+        total_count: int,
+        offset: int,
+        truncated: bool,
+    ) -> str:
+        lines: list[str] = [f"**Contents of `{display_path}`**", ""]
+        if total_count == 0:
+            lines.append("Directory is empty (0 items).")
+            return "\n".join(lines)
+
+        noun = "item" if total_count == 1 else "items"
+        lines.append(f"{total_count} {noun} found")
+
+        folders = [e for e in entries if e.is_directory]
+        files = [e for e in entries if not e.is_directory]
+
+        if folders:
+            lines.append("")
+            lines.append(f"**Folders ({len(folders)}):**")
+            for folder in folders:
+                lines.append(f"- `{folder.name}/`")
+
+        if files:
+            lines.append("")
+            lines.append(f"**Files ({len(files)}):**")
+            for file_item in files:
+                lines.append(f"- `{file_item.name}` ({cls._format_size(file_item.size)})")
+
+        if truncated:
+            lines.append("")
+            lines.append(
+                f"*Showing {len(entries)} of {total_count} items (offset {offset}). "
+                f"Specify a higher `limit` or `offset` to view remaining entries.*"
+            )
+
+        return "\n".join(lines)
 
     def _read_file(self, canonical: Path, original_path: str) -> ExecutionResult:
         from pathlib import Path

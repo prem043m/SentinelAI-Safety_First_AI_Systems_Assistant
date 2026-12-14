@@ -6,9 +6,13 @@ import ctypes
 import logging
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPixmap
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QWidget
 
 logger = logging.getLogger("SentinelAI.Branding")
 
@@ -64,3 +68,51 @@ def configure_windows_app_id(app_id: str = APP_USER_MODEL_ID) -> bool:
     except Exception as exc:  # pragma: no cover - defensive on restricted hosts
         logger.debug("Could not set Windows AppUserModelID: %s", exc)
         return False
+
+
+def apply_windows_taskbar_icon(window: QWidget) -> None:
+    """Send native Win32 WM_SETICON messages so the Windows taskbar displays the .ico icon."""
+    if sys.platform != "win32":
+        return
+    ico_path = get_branding_asset_path("sentinelai.ico")
+    if not ico_path.exists():
+        return
+    try:
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        user32.LoadImageW.restype = wintypes.HANDLE
+        user32.LoadImageW.argtypes = [
+            wintypes.HINSTANCE,
+            wintypes.LPCWSTR,
+            wintypes.UINT,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.UINT,
+        ]
+        user32.SendMessageW.restype = ctypes.c_ssize_t
+        user32.SendMessageW.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+
+        IMAGE_ICON = 1
+        LR_LOADFROMFILE = 0x0010
+        WM_SETICON = 0x0080
+        ICON_SMALL = 0
+        ICON_BIG = 1
+
+        hwnd = wintypes.HWND(int(window.winId()))
+        ico_str = str(ico_path)
+
+        hicon_small = user32.LoadImageW(None, ico_str, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+        hicon_big = user32.LoadImageW(None, ico_str, IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
+
+        if hicon_small:
+            user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon_small)
+        if hicon_big:
+            user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon_big)
+    except Exception as exc:  # pragma: no cover - defensive on restricted hosts
+        logger.debug("Could not apply Windows taskbar icon: %s", exc)
