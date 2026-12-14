@@ -375,7 +375,7 @@ class RulePlanner(PlannerStrategy):
         text = re.sub(r"\s+(?:please|now|for me)\s*$", "", text, flags=re.IGNORECASE).strip()
         text = text.rstrip(".?!,;: ").strip()
         if re.fullmatch(
-            r"(?:the\s+)?(?:current|working)(?:\s+(?:directory|folder|workspace))?|here|(?:the\s+)?workspace",
+            r"(?:the\s+)?(?:current|working)(?:\s+(?:directory|folder|workspace))?|here|(?:the\s+|my\s+)?workspace",
             text, flags=re.IGNORECASE,
         ):
             return "."
@@ -713,6 +713,20 @@ class RulePlanner(PlannerStrategy):
                 )
 
         # ── Filesystem: list directory ────────────────────────────
+        # Workspace / current directory: resolved against the active workspace, never the process CWD.
+        if re.match(
+            self._LEAD + r"(?:what(?:'s|\s+is)\s+(?:in\s+)?(?:the\s+|my\s+)?(?:(?:current|working)\s+)?(?:directory|folder|workspace)"
+            r"|(?:list|show)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:(?:current|working)\s+)?(?:directory|folder|workspace)"
+            r"|(?:list|show)\s+(?:the\s+)?(?:files|contents)\s+(?:here|in\s+(?:the\s+|my\s+)?(?:(?:current|working)\s+)?workspace)|ls|dir)\s*[?.!]?$",
+            normalized_input.strip(),
+            re.IGNORECASE,
+        ):
+            return Plan(
+                intent="list_directory",
+                tool="filesystem",
+                parameters={"path": "."},
+            )
+
         list_match = re.match(
             self._LEAD
             + r"(?:list(?:\s+(?:the\s+)?(?:directory|folder|files\s+in|files\s+of|contents\s+of|files))?"
@@ -727,20 +741,6 @@ class RulePlanner(PlannerStrategy):
                 intent="list_directory",
                 tool="filesystem",
                 parameters={"path": self._normalize_list_path(list_match.group(1))},
-            )
-
-        # Workspace / current directory: resolved against the active workspace, never the process CWD.
-        if re.match(
-            self._LEAD + r"(?:what(?:'s|\s+is)\s+(?:in\s+)?(?:the\s+|my\s+)?(?:current|working)\s+(?:directory|folder)"
-            r"|(?:list|show)\s+(?:me\s+)?(?:the\s+)?(?:current|working)\s+(?:directory|folder)"
-            r"|(?:list|show)\s+(?:the\s+)?(?:files|contents)\s+(?:here|in\s+(?:the\s+)?workspace)|ls|dir)\s*[?.!]?$",
-            normalized_input.strip(),
-            re.IGNORECASE,
-        ):
-            return Plan(
-                intent="list_directory",
-                tool="filesystem",
-                parameters={"path": "."},
             )
 
 

@@ -118,3 +118,49 @@ def test_shell_ctrl_k_focuses_search_without_clearing_session(qapp, tmp_path) ->
         window.resize(800, 560)
     finally:
         window.close()
+
+
+def test_chat_welcome_lifecycle_and_prompt_selection(qapp, tmp_path) -> None:
+    ctrl = _make_mock_controller()
+    ctrl.clear_session = MagicMock()
+    window = ShellMainWindow(
+        controller=ctrl,
+        adapter_mode=AdapterMode.MOCK,
+        warm_up_on_start=False,
+        settings=_make_settings(tmp_path),
+    )
+    try:
+        window.show()
+        assert window.chat_area._welcome_widget.isVisible()
+
+        window.chat_area.prompt_selected.emit("What capabilities do you have?")
+        assert window.composer.input_edit.toPlainText() == "What capabilities do you have?"
+
+        window.chat_area.add_user_message("Hello")
+        assert not window.chat_area._welcome_widget.isVisible()
+
+        window.chat_area.clear_chat()
+        assert window.chat_area._welcome_widget.isVisible()
+    finally:
+        window.close()
+
+
+def test_message_card_has_transparent_browser_and_compact_height(qapp) -> None:
+    from app.gui.widgets.chat_area import MessageCard
+
+    user_card = MessageCard(is_user=True, content="List files in my workspace")
+    assistant_card = MessageCard(is_user=False, content="Found 3 files in workspace.")
+    user_card.resize(640, 200)
+    assistant_card.resize(640, 200)
+    user_card.show()
+    assistant_card.show()
+    qapp.processEvents()
+
+    try:
+        for card in (user_card, assistant_card):
+            assert not card.browser.viewport().autoFillBackground()
+            assert card.browser.height() < 120
+            assert card.sizeHint().height() < 160
+    finally:
+        user_card.close()
+        assistant_card.close()

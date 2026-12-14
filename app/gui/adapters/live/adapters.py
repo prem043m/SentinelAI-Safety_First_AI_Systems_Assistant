@@ -25,6 +25,7 @@ from app.gui.adapters.ports import (
     ArtifactPreviewDTO,
     CancelResult,
     CapabilityPresentationDTO,
+    CommandPresentationDTO,
     ExecutionEventDTO,
     ExecutionEventListener,
     ExecutionPresentationDTO,
@@ -125,6 +126,8 @@ class LiveCapabilityAdapter:
                     (str(k), str(v.get("type", "any")) if isinstance(v, dict) else str(v))
                     for k, v in op.params_schema.items()
                 )
+                arg_hint = " ".join(f"<{k}>" for k, _ in schema_pairs)
+                example = f"{slash} {arg_hint}".strip() if slash else ""
                 results.append(
                     CapabilityPresentationDTO(
                         capability_id=cap_id,
@@ -140,6 +143,12 @@ class LiveCapabilityAdapter:
                         slash_command=slash,
                         risk_level=op.risk.value,
                         requires_confirmation=bool(op.confirmation),
+                        tool_name=manifest.tool,
+                        implemented=op.implemented,
+                        allowed=op.allowed,
+                        aliases=tuple(op.ui_aliases),
+                        example_usage=example,
+                        limitations=reason,
                     )
                 )
         return results
@@ -149,6 +158,46 @@ class LiveCapabilityAdapter:
             if cap.capability_id == capability_id:
                 return cap
         return None
+
+    def list_commands(self) -> list[CommandPresentationDTO]:
+        """Project slash commands from ManifestRegistry plus session/workflow meta-commands."""
+        cmds: list[CommandPresentationDTO] = []
+        seen: set[str] = set()
+        for cap in self.list_capabilities():
+            if cap.slash_command and cap.slash_command not in seen:
+                seen.add(cap.slash_command)
+                cmds.append(
+                    CommandPresentationDTO(
+                        command=cap.slash_command,
+                        description=cap.description,
+                        capability_id=cap.capability_id,
+                        usage=cap.example_usage or cap.slash_command,
+                        aliases=tuple(f"/{a.lstrip('/')}" for a in cap.aliases),
+                        readiness=cap.readiness,
+                        unavailable_reason=cap.unavailable_reason,
+                        requires_confirmation=cap.requires_confirmation,
+                    )
+                )
+        for cmd, desc, cap_id, usage in (
+            ("/help", "Show available commands and usage", "session.help", "/help"),
+            ("/recent", "Show recent session executions", "session.recent", "/recent"),
+            ("/reset", "Reset current session context", "session.reset", "/reset"),
+            ("/workspace remove", "Clear active workspace selection", "session.workspace", "/workspace remove"),
+            ("/summarize", "Summarize a file or text via workflow", "workflow.summarize", "/summarize <path>"),
+            ("/quiz", "Generate a quiz from content via workflow", "workflow.quiz", "/quiz <topic_or_path>"),
+        ):
+            if cmd not in seen:
+                seen.add(cmd)
+                cmds.append(
+                    CommandPresentationDTO(
+                        command=cmd,
+                        description=desc,
+                        capability_id=cap_id,
+                        usage=usage,
+                        readiness=ReadinessState.AVAILABLE,
+                    )
+                )
+        return cmds
 
 
 class LiveExecutionAdapter:

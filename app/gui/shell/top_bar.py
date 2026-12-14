@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
 
 from app.gui.adapters.ports import WorkspacePresentationDTO
-from app.gui.branding import load_app_icon
+from app.gui.branding import load_app_icon, load_brand_pixmap
 from app.gui.components import SentinelBadge, SentinelButton, SentinelSearchInput
 from app.gui.icons import IconName
 from app.gui.theme import ColorTokens, Radii, Spacing, TypeScale
@@ -40,16 +40,23 @@ class ShellTopBar(QWidget):
         layout.setContentsMargins(Spacing.LG, 0, Spacing.LG, 0)
         layout.setSpacing(Spacing.MD)
 
-        # 1. SentinelAI Identity
+        # 1. SentinelAI Identity (Official Guardian Symbol + Two-Tone Wordmark)
         icon_lbl = QLabel(self)
-        icon_lbl.setPixmap(load_app_icon().pixmap(20, 20))
+        brand_px = load_brand_pixmap("sentinelai-symbol.png", height=24)
+        if brand_px.isNull():
+            brand_px = load_app_icon().pixmap(24, 24)
+        icon_lbl.setPixmap(brand_px)
         icon_lbl.setStyleSheet("background: transparent; border: none;")
         layout.addWidget(icon_lbl)
 
-        brand_lbl = QLabel("SENTINELAI", self)
+        brand_lbl = QLabel(
+            f'<span style="color:{ColorTokens.TEXT_SECONDARY};">SENTINEL</span>'
+            f'<span style="color:{ColorTokens.TEXT_PRIMARY};">AI</span>',
+            self,
+        )
         brand_lbl.setStyleSheet(
-            f"color: {ColorTokens.TEXT_PRIMARY}; font-size: {TypeScale.SECTION_HEADER_PX}px; "
-            f"font-weight: 700; letter-spacing: 1.2px; background: transparent; border: none;"
+            f"font-size: {TypeScale.SECTION_HEADER_PX + 1}px; "
+            f"font-weight: 800; letter-spacing: 1.4px; background: transparent; border: none;"
         )
         layout.addWidget(brand_lbl)
 

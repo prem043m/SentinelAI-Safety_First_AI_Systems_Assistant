@@ -79,6 +79,26 @@ class CapabilityPresentationDTO:
     slash_command: str | None = None
     risk_level: str = "LOW"
     requires_confirmation: bool = False
+    tool_name: str = ""
+    implemented: bool = True
+    allowed: bool = True
+    aliases: tuple[str, ...] = ()
+    example_usage: str = ""
+    limitations: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CommandPresentationDTO:
+    """Immutable presentation projection of an authoritative slash command."""
+
+    command: str
+    description: str
+    capability_id: str
+    usage: str = ""
+    aliases: tuple[str, ...] = ()
+    readiness: ReadinessState = ReadinessState.AVAILABLE
+    unavailable_reason: str | None = None
+    requires_confirmation: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +281,8 @@ class CapabilityAdapter(Protocol):
     def list_capabilities(self) -> list[CapabilityPresentationDTO]: ...
 
     def get_capability(self, capability_id: str) -> CapabilityPresentationDTO | None: ...
+
+    def list_commands(self) -> list[CommandPresentationDTO]: ...
 
 
 class ExecutionAdapter(Protocol):

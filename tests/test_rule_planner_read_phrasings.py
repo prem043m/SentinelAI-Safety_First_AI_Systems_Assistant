@@ -49,3 +49,32 @@ def test_single_read_phrasings_handle_punctuation_and_quotes(text: str, expected
     assert plan.intent == "read_file"
     assert plan.tool == "filesystem"
     assert plan.parameters["path"] == expected_path
+
+
+@pytest.mark.parametrize(
+    "phrasing",
+    [
+        "List files in my workspace",
+        "list files in the workspace",
+        "Show files in my workspace",
+        "What's in my workspace?",
+    ],
+)
+def test_workspace_list_phrasings_resolve_to_dot(phrasing: str) -> None:
+    planner = RulePlanner()
+    plan = planner.create_plan(phrasing)
+    assert plan is not None
+    assert plan.intent == "list_directory"
+    assert plan.tool == "filesystem"
+    assert plan.parameters["path"] == "."
+
+
+def test_filesystem_dot_without_workspace_returns_clear_message() -> None:
+    from app.models.plan import Plan
+    from app.tools.filesystem.tool import FilesystemTool
+    from app.tools.filesystem.validator import PathValidator
+
+    tool = FilesystemTool(validator=PathValidator(roots=[]))
+    result = tool.execute(Plan(intent="list_directory", tool="filesystem", parameters={"path": "."}))
+    assert result.success is False
+    assert "No active workspace is configured" in result.message

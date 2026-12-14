@@ -30,12 +30,15 @@ from app.gui.theme import (
 
 
 def test_v51_design_tokens_and_theme_compat() -> None:
-    assert ColorTokens.BG_APP == "#0B0F17"
-    assert ColorTokens.BG_SIDEBAR == "#101722"
-    assert ColorTokens.BG_SURFACE == "#151E2B"
-    assert ColorTokens.BG_ELEVATED == "#1B2635"
-    assert ColorTokens.ACCENT_PRIMARY == "#3B82F6"
-    assert ColorTokens.ACCENT_SECONDARY == "#22D3EE"
+    assert ColorTokens.BG_APP == "#090D14"
+    assert ColorTokens.BG_SIDEBAR == "#0C111A"
+    assert ColorTokens.BG_SURFACE == "#101B2D"
+    assert ColorTokens.BG_ELEVATED == "#141F30"
+    assert ColorTokens.TEXT_PRIMARY == "#E6EDF5"
+    assert ColorTokens.TEXT_SECONDARY == "#AAB8C8"
+    assert ColorTokens.TEXT_ACTIVE == "#B5F3FF"
+    assert ColorTokens.ACCENT_PRIMARY == "#42D9FF"
+    assert ColorTokens.ACCENT_SECONDARY == "#B5F3FF"
     assert ColorTokens.STATUS_SUCCESS == "#22C55E"
     assert ColorTokens.STATUS_WARNING == "#F59E0B"
     assert ColorTokens.STATUS_ERROR == "#EF4444"

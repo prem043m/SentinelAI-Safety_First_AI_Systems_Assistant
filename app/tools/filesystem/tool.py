@@ -169,6 +169,11 @@ class FilesystemTool(Tool):
             )
 
         requested_path: str = plan.parameters.get("path", "")
+        if requested_path.strip() == "." and self.workspace is None:
+            return ExecutionResult(
+                success=False,
+                message="No active workspace is configured. Add or select an approved folder in Settings.",
+            )
         raw_path = self._resolve_against_workspace(requested_path)
 
         # ── 1. Path validation ────────────────────────────────────

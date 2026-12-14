@@ -21,6 +21,7 @@ from app.gui.adapters.ports import (
     AutomationRecipeDTO,
     CancelResult,
     CapabilityPresentationDTO,
+    CommandPresentationDTO,
     ExecutionEventDTO,
     ExecutionEventListener,
     ExecutionPresentationDTO,
@@ -98,6 +99,21 @@ class MockCapabilityAdapter:
             if cap.capability_id == capability_id:
                 return cap
         return None
+
+    def list_commands(self) -> list[CommandPresentationDTO]:
+        return [
+            CommandPresentationDTO(
+                command=c.slash_command,
+                description=c.description,
+                capability_id=c.capability_id,
+                usage=c.slash_command,
+                readiness=c.readiness,
+                unavailable_reason=c.unavailable_reason,
+                requires_confirmation=c.requires_confirmation,
+            )
+            for c in _MOCK_CAPABILITIES
+            if c.slash_command
+        ]
 
 
 class MockExecutionAdapter:

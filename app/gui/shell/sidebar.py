@@ -34,7 +34,7 @@ class ShellSidebar(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFixedWidth(_EXPANDED_WIDTH)
         self._is_collapsed = False
-        self._nav_buttons: dict[ViewMode, tuple[QPushButton, str]] = {}
+        self._nav_buttons: dict[ViewMode, tuple[QPushButton, str, str]] = {}
         self._section_labels: list[QLabel] = []
         self.setStyleSheet(
             f"#ShellSidebar {{ background-color: {ColorTokens.BG_SIDEBAR}; "
@@ -155,13 +155,13 @@ class ShellSidebar(QWidget):
             f"font-size: {TypeScale.BODY_PX}px; font-weight: 500; }}"
             f"QPushButton:hover {{ background-color: {ColorTokens.BG_SURFACE}; color: {ColorTokens.TEXT_PRIMARY}; }}"
             f"QPushButton:checked {{ background-color: {ColorTokens.BG_ELEVATED}; "
-            f"color: {ColorTokens.TEXT_PRIMARY}; font-weight: 600; "
+            f"color: {ColorTokens.TEXT_ACTIVE}; font-weight: 600; "
             f"border-left: 3px solid {ColorTokens.ACCENT_PRIMARY}; }}"
             f"QPushButton:focus {{ border: 1px solid {ColorTokens.BORDER_FOCUS}; }}"
         )
         btn.clicked.connect(lambda _checked=False, m=mode: self.view_changed.emit(m))
         self.btn_group.addButton(btn)
-        self._nav_buttons[mode] = (btn, label)
+        self._nav_buttons[mode] = (btn, label, icon_name)
         layout.addWidget(btn)
         return btn
 
@@ -183,7 +183,7 @@ class ShellSidebar(QWidget):
         for lbl in self._section_labels:
             lbl.setVisible(not collapsed)
 
-        for btn, label in self._nav_buttons.values():
+        for btn, label, _icon_name in self._nav_buttons.values():
             btn.setText("" if collapsed else label)
 
         self.clear_btn.setText("" if collapsed else "Clear Session")
@@ -205,6 +205,10 @@ class ShellSidebar(QWidget):
         else:
             # e.g. ViewMode.SETTINGS opened from top bar: uncheck nav rail buttons
             self.btn_group.setExclusive(False)
-            for btn, _ in self._nav_buttons.values():
+            for btn, _, _ in self._nav_buttons.values():
                 btn.setChecked(False)
             self.btn_group.setExclusive(True)
+
+        for m, (btn, _label, icon_name) in self._nav_buttons.items():
+            color = ColorTokens.ACCENT_PRIMARY if m == mode else ColorTokens.TEXT_SECONDARY
+            btn.setIcon(load_svg_icon(icon_name, color=color, size=16))

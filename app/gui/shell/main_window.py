@@ -22,6 +22,12 @@ from app.gui.branding import load_app_icon
 from app.gui.components import EmptyStateWidget, SentinelCard
 from app.gui.controllers.gui_controller import GuiController
 from app.gui.icons import IconName
+from app.gui.screens import (
+    AutomationsView,
+    CapabilitiesView,
+    HomeView,
+    WorkspaceView,
+)
 from app.gui.shell.inspector import ContextualInspector
 from app.gui.shell.sidebar import ShellSidebar
 from app.gui.shell.status_bar import FooterStatusBar
@@ -102,7 +108,8 @@ class ShellMainWindow(QMainWindow):
 
     def _init_ui(self) -> None:
         root_widget = QWidget(self)
-        root_widget.setStyleSheet(f"background-color: {ColorTokens.BG_APP};")
+        root_widget.setObjectName("ShellRoot")
+        root_widget.setStyleSheet(f"#ShellRoot {{ background-color: {ColorTokens.BG_APP}; }}")
         root_layout = QVBoxLayout(root_widget)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
@@ -134,21 +141,13 @@ class ShellMainWindow(QMainWindow):
         self._view_indices: dict[ViewMode, int] = {}
 
         # 0. Home
-        self.home_view = _ScreenPlaceholder(
-            "Welcome to SentinelAI",
-            "Home dashboard overview and quick actions will be completed in Milestone I7.",
-            icon_name=IconName.HOME,
-            parent=self,
-        )
+        self.home_view = HomeView(self.adapters, parent=self)
+        self.home_view.navigate_requested.connect(self.switch_view)
         self._register_view(ViewMode.HOME, self.home_view)
 
         # 1. Workspace
-        self.workspace_view = _ScreenPlaceholder(
-            "Workspace File Browser",
-            "Archon-approved folder navigation and file preview will be completed in Milestone I7.",
-            icon_name=IconName.WORKSPACE,
-            parent=self,
-        )
+        self.workspace_view = WorkspaceView(self.adapters.workspace, parent=self)
+        self.workspace_view.configure_roots_requested.connect(lambda: self.switch_view(ViewMode.SETTINGS))
         self._register_view(ViewMode.WORKSPACE, self.workspace_view)
 
         # 2. Chat (+ Layer 4 Command Composer)
@@ -159,27 +158,18 @@ class ShellMainWindow(QMainWindow):
         self.chat_area = ChatArea(chat_container)
         chat_layout.addWidget(self.chat_area, 1)
         self.composer = Composer(chat_container)
+        self.composer.set_commands(self.adapters.capabilities.list_commands())
         chat_layout.addWidget(self.composer)
         self._register_view(ViewMode.CHAT, chat_container)
 
         # 3. Capabilities
-        cap_count = len(self.adapters.capabilities.list_capabilities())
-        self.capabilities_view = _ScreenPlaceholder(
-            f"Capabilities ({cap_count} discovered)",
-            "Searchable capability catalog and slash-command browser will be completed in Milestone I5.",
-            icon_name=IconName.CAPABILITIES,
-            parent=self,
-        )
+        self.capabilities_view = CapabilitiesView(self.adapters.capabilities, parent=self)
+        self.capabilities_view.open_settings_requested.connect(lambda: self.switch_view(ViewMode.SETTINGS))
+        self.capabilities_view.use_command_requested.connect(self._use_command_in_chat)
         self._register_view(ViewMode.CAPABILITIES, self.capabilities_view)
 
         # 4. Automations (honest UNAVAILABLE state)
-        reason = self.adapters.automations.unavailable_reason() or "Automations arrive in Phase 5."
-        self.automations_view = _ScreenPlaceholder(
-            "Automations (Coming Later)",
-            reason,
-            icon_name=IconName.AUTOMATIONS,
-            parent=self,
-        )
+        self.automations_view = AutomationsView(self.adapters.automations, parent=self)
         self._register_view(ViewMode.AUTOMATIONS, self.automations_view)
 
         # 5. Activity
@@ -249,6 +239,7 @@ class ShellMainWindow(QMainWindow):
         self.top_bar.refresh_requested.connect(self.controller.warm_up)
         self.top_bar.settings_requested.connect(lambda: self.switch_view(ViewMode.SETTINGS))
         self.top_bar.inspector_toggle_requested.connect(self.toggle_inspector)
+        self.top_bar.workspace_selected.connect(self._handle_workspace_selected)
 
         self.sidebar.view_changed.connect(self.switch_view)
         self.sidebar.clear_session_requested.connect(self._handle_clear_session)
@@ -261,6 +252,8 @@ class ShellMainWindow(QMainWindow):
         self.composer.stop_requested.connect(self.controller.request_stop)
         self.chat_area.approval_submitted.connect(self._handle_approval)
         self.chat_area.cancellation_submitted.connect(self.controller.cancel_confirmation)
+        self.chat_area.prompt_selected.connect(self._handle_prompt_selected)
+        self.chat_area.retry_requested.connect(self._handle_user_message)
 
         self.controller.state_changed.connect(self.composer.update_state)
         self.controller.token_received.connect(self.chat_area.append_stream_token)
@@ -272,10 +265,27 @@ class ShellMainWindow(QMainWindow):
 
     def _refresh_workspaces(self) -> None:
         self.top_bar.set_workspaces(self.adapters.workspace.list_workspaces())
+        self.workspace_view.refresh()
+        self.home_view.refresh()
+
+    def _handle_workspace_selected(self, workspace_id: str) -> None:
+        if not workspace_id:
+            return
+        for ws in self.adapters.workspace.list_workspaces():
+            if ws.workspace_id == workspace_id and ws.root_path:
+                assistant = getattr(self.controller, "controller", None)
+                executor = getattr(assistant, "executor", None)
+                registry = getattr(executor, "registry", None) or getattr(executor, "_registry", None)
+                if registry is not None and hasattr(registry, "get"):
+                    fs_tool = registry.get("filesystem")
+                    if fs_tool is not None and hasattr(fs_tool, "set_workspace"):
+                        fs_tool.set_workspace(ws.root_path)
+                break
 
     def _on_status_updated(self, status: dict[str, Any]) -> None:
         self.top_bar.update_status(status)
         self.status_bar.update_status(status)
+        self.home_view.update_status(status)
 
     def _on_splitter_moved(self, _pos: int, _index: int) -> None:
         sizes = self.splitter.sizes()
@@ -297,7 +307,13 @@ class ShellMainWindow(QMainWindow):
         self.shell_vm.set_active_view(mode)
         self.inspector.set_context(mode)
 
-        if mode == ViewMode.ARTIFACTS:
+        if mode == ViewMode.HOME:
+            self.home_view.refresh()
+        elif mode == ViewMode.WORKSPACE:
+            self.workspace_view.refresh()
+        elif mode == ViewMode.CAPABILITIES:
+            self.capabilities_view.refresh()
+        elif mode == ViewMode.ARTIFACTS:
             self.artifact_view.load_artifacts(self.controller.get_artifacts())
         elif mode == ViewMode.ACTIVITY:
             self.activity_view.load_activity(self.controller.get_history_records())
@@ -306,6 +322,18 @@ class ShellMainWindow(QMainWindow):
 
     def _focus_composer(self) -> None:
         self.switch_view(ViewMode.CHAT)
+        self.composer.input_edit.setFocus()
+
+    def _handle_prompt_selected(self, prompt_text: str) -> None:
+        self.composer.input_edit.setPlainText(prompt_text)
+        self.composer.input_edit.setFocus()
+
+    def _use_command_in_chat(self, command: str) -> None:
+        self.switch_view(ViewMode.CHAT)
+        self.composer.input_edit.setPlainText(f"{command} ")
+        cursor = self.composer.input_edit.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        self.composer.input_edit.setTextCursor(cursor)
         self.composer.input_edit.setFocus()
 
     def _handle_new_chat(self) -> None:

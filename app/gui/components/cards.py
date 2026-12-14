@@ -33,11 +33,11 @@ class SentinelBadge(QLabel):
 
     _TONES: dict[BadgeTone, tuple[str, str, str]] = {
         "neutral": (ColorTokens.BG_ELEVATED, ColorTokens.TEXT_SECONDARY, ColorTokens.BORDER_DEFAULT),
-        "info": ("#172554", "#93C5FD", "#1E40AF"),
+        "info": (ColorTokens.BG_SURFACE, ColorTokens.TEXT_ACTIVE, ColorTokens.ACCENT_PRIMARY),
         "success": ("#052E16", "#86EFAC", "#166534"),
         "warning": ("#451A03", "#FCD34D", "#92400E"),
         "error": ("#450A0A", "#FCA5A5", "#991B1B"),
-        "demo": ("#1E1B4B", "#A5F3FC", ColorTokens.ACCENT_SECONDARY),
+        "demo": (ColorTokens.BG_ELEVATED, ColorTokens.ACCENT_PRIMARY, ColorTokens.ACCENT_SECONDARY),
     }
 
     def __init__(

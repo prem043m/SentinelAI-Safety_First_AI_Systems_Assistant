@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.gui.theme import Theme
+from app.gui.theme import ColorTokens, Theme
 
 
 class ConfirmationBanner(QFrame):
@@ -77,31 +77,43 @@ class ConfirmationBanner(QFrame):
         self._main_layout.addWidget(self._hdr_widget)
 
         # Operation details
-        self._op_lbl = QLabel(f"<b>Requested Action:</b> {self.intent}")
-        self._op_lbl.setStyleSheet(f"color: {Theme.TEXT_PRIMARY}; font-size: 13px;")
+        self._op_lbl = QLabel(f"<b>Requested Operation:</b> {self.intent}")
+        self._op_lbl.setStyleSheet(f"color: {Theme.TEXT_PRIMARY}; font-size: 13px; background: transparent; border: none;")
         self._main_layout.addWidget(self._op_lbl)
+
+        self._reason_lbl = QLabel(
+            "Reason: PolicyEngine requires explicit user confirmation before this operation executes."
+        )
+        self._reason_lbl.setWordWrap(True)
+        self._reason_lbl.setStyleSheet(f"color: {Theme.TEXT_MUTED}; font-size: 11px; background: transparent; border: none;")
+        self._main_layout.addWidget(self._reason_lbl)
 
         self._desc_lbl = QLabel(self._format_details_text(self.prompt_message))
         self._desc_lbl.setTextFormat(Qt.PlainText)
-        self._desc_lbl.setStyleSheet(f"color: {Theme.TEXT_SECONDARY}; font-size: 11px;")
+        self._desc_lbl.setStyleSheet(f"color: {Theme.TEXT_SECONDARY}; font-size: 11px; background: transparent; border: none;")
         self._desc_lbl.setWordWrap(True)
         self._main_layout.addWidget(self._desc_lbl)
 
         # Buttons
         self._btn_widget = QWidget()
+        self._btn_widget.setStyleSheet("background: transparent; border: none;")
         btn_layout = QHBoxLayout(self._btn_widget)
         btn_layout.setContentsMargins(0, 0, 0, 0)
         btn_layout.setSpacing(10)
         btn_layout.addStretch()
 
-        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn = QPushButton("Deny")
         self.cancel_btn.setObjectName("SecondaryButton")
+        self.cancel_btn.setAccessibleName("Deny Operation")
         self.cancel_btn.clicked.connect(self._on_cancel)
         btn_layout.addWidget(self.cancel_btn)
 
         self.approve_btn = QPushButton("Approve && Continue")
         self.approve_btn.setObjectName("PrimaryButton")
-        self.approve_btn.setStyleSheet(f"background-color: {Theme.STATUS_WARNING}; color: #000000; font-weight: 700;")
+        self.approve_btn.setAccessibleName("Approve Operation")
+        self.approve_btn.setStyleSheet(
+            f"background-color: {Theme.STATUS_WARNING}; color: {ColorTokens.BG_APP}; font-weight: 700;"
+        )
         self.approve_btn.clicked.connect(self._on_approve)
         btn_layout.addWidget(self.approve_btn)
 
@@ -120,6 +132,7 @@ class ConfirmationBanner(QFrame):
         """Collapse the banner into a compact one-line resolved record."""
         self._hdr_widget.setVisible(False)
         self._op_lbl.setVisible(False)
+        self._reason_lbl.setVisible(False)
         self._desc_lbl.setVisible(False)
         self._btn_widget.setVisible(False)
         self.approve_btn.setVisible(False)

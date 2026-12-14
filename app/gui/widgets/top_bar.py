@@ -21,8 +21,9 @@ from PySide6.QtWidgets import (
 )
 
 from app.config.settings import MODEL_NAME
+from app.gui.branding import load_app_icon, load_brand_pixmap
 from app.gui.icons import IconName, load_svg_icon
-from app.gui.theme import Theme
+from app.gui.theme import ColorTokens, Theme
 
 
 class TopBar(QWidget):
@@ -46,15 +47,25 @@ class TopBar(QWidget):
         title_layout.setContentsMargins(0, 0, 0, 0)
         title_layout.setSpacing(8)
 
-        brand_badge = QLabel("SENTINEL")
+        icon_lbl = QLabel()
+        brand_px = load_brand_pixmap("sentinelai-symbol.png", height=20)
+        if brand_px.isNull():
+            brand_px = load_app_icon().pixmap(20, 20)
+        icon_lbl.setPixmap(brand_px)
+        title_layout.addWidget(icon_lbl)
+
+        brand_badge = QLabel(
+            f'<span style="color:{ColorTokens.TEXT_SECONDARY};">SENTINEL</span>'
+            f'<span style="color:{ColorTokens.TEXT_PRIMARY};">AI</span>'
+        )
         brand_badge.setStyleSheet(
-            f"font-size: 13px; font-weight: 800; letter-spacing: 1.5px; color: {Theme.ACCENT_PRIMARY};"
+            "font-size: 13px; font-weight: 800; letter-spacing: 1.5px; background: transparent;"
         )
         title_layout.addWidget(brand_badge)
 
         sub_badge = QLabel("COMMAND CENTER")
         sub_badge.setStyleSheet(
-            f"font-size: 11px; font-weight: 600; letter-spacing: 1px; color: {Theme.TEXT_SECONDARY};"
+            f"font-size: 11px; font-weight: 600; letter-spacing: 1px; color: {Theme.TEXT_MUTED};"
         )
         title_layout.addWidget(sub_badge)
         layout.addWidget(title_box)

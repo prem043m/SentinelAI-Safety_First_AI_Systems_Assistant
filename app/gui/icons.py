@@ -190,6 +190,6 @@ def _render_svg_pixmap(name: str, color: str, size: int) -> QPixmap:
     return pixmap
 
 
-def load_svg_icon(name: str, color: str = "#cbd5e1", size: int = 16) -> QIcon:
+def load_svg_icon(name: str, color: str = "#AAB8C8", size: int = 16) -> QIcon:
     """Return a crisp QIcon rendered from bundled Lucide SVG paths."""
     return QIcon(_render_svg_pixmap(name, color, size))
