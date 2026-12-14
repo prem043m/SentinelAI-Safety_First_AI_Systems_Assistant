@@ -101,7 +101,9 @@ class FooterStatusBar(QWidget):
 
     def update_status(self, status: dict) -> None:
         model_name = status.get("model_name") or MODEL_NAME
-        self.model_label.setText(f"Model: {model_name}")
+        provider_name = status.get("provider_name") or "Ollama"
+        classification = status.get("classification") or "Local"
+        self.model_label.setText(f"Model: {provider_name} · {model_name} · {classification}")
         connected = bool(status.get("ollama_connected", False))
         if connected:
             self.system_status_label.setText("● System operational")
@@ -110,7 +112,7 @@ class FooterStatusBar(QWidget):
                 f"font-weight: 600; background: transparent; border: none;"
             )
         else:
-            self.system_status_label.setText("● Local model offline")
+            self.system_status_label.setText(f"● {provider_name} offline")
             self.system_status_label.setStyleSheet(
                 f"color: {ColorTokens.STATUS_WARNING}; font-size: {TypeScale.CAPTION_PX}px; "
                 f"font-weight: 600; background: transparent; border: none;"

@@ -30,9 +30,8 @@ def main() -> None:
     # Set Windows taskbar AppUserModelID before creating QApplication or any HWND
     configure_windows_app_id(APP_USER_MODEL_ID)
 
-    app_icon = load_app_icon()
-
     app = QApplication(sys.argv)
+    app_icon = load_app_icon()
     app.setApplicationName("SentinelAI")
     app.setOrganizationName("SentinelAI")
     app.setDesktopFileName(APP_USER_MODEL_ID)

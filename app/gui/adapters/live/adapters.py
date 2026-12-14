@@ -184,7 +184,7 @@ class LiveCapabilityAdapter:
             ("/reset", "Reset current session context", "session.reset", "/reset"),
             ("/workspace remove", "Clear active workspace selection", "session.workspace", "/workspace remove"),
             ("/summarize", "Summarize a file or text via workflow", "workflow.summarize", "/summarize <path>"),
-            ("/quiz", "Generate a quiz from content via workflow", "workflow.quiz", "/quiz <topic_or_path>"),
+            ("/quiz", "Start an interactive quiz on a topic or document", "workflow.quiz", "/quiz <topic|path>"),
         ):
             if cmd not in seen:
                 seen.add(cmd)

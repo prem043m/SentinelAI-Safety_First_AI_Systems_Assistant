@@ -16,10 +16,13 @@ from typing import TYPE_CHECKING, Any, Callable, Sequence
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 
 from app.artifacts.models import Artifact
+from app.config.env import is_provider_credential_configured, load_environment
 from app.config.settings import MODEL_NAME
 from app.controller.assistant_controller import AssistantController
 from app.core.history import ExecutionRecord
 from app.gui.state import AppState
+from app.llm.providers import LLMProviderError, ModelMetadata, ProviderInfo
+from app.llm.registry import get_default_provider_registry
 from app.policy.version import POLICY_VERSION
 
 if TYPE_CHECKING:
@@ -106,6 +109,7 @@ class GuiController(QObject):
     status_updated = Signal(dict)
     error_occurred = Signal(str, str)
     sandbox_updated = Signal()
+    quiz_started = Signal(object)  # QuizSession
 
     def __init__(self, controller: AssistantController | None = None) -> None:
         super().__init__()
@@ -256,7 +260,8 @@ class GuiController(QObject):
         )
 
     def warm_up(self) -> dict[str, Any]:
-        """Check Ollama connectivity and model health status."""
+        """Check active LLM provider connectivity and model health status."""
+        info = self.get_active_llm_info()
         try:
             status = self.controller.warm_up()
             tool_count = 0
@@ -265,7 +270,10 @@ class GuiController(QObject):
             status_data = {
                 "ollama_connected": status.get("connected", False),
                 "model_installed": status.get("model_installed", False),
-                "model_name": MODEL_NAME,
+                "provider_id": info["provider_id"],
+                "provider_name": info["provider_name"],
+                "classification": info["classification"],
+                "model_name": info["model_name"],
                 "policy_active": True,
                 "policy_version": POLICY_VERSION,
                 "tools_ready": tool_count,
@@ -280,7 +288,10 @@ class GuiController(QObject):
             fallback = {
                 "ollama_connected": False,
                 "model_installed": False,
-                "model_name": MODEL_NAME,
+                "provider_id": info["provider_id"],
+                "provider_name": info["provider_name"],
+                "classification": info["classification"],
+                "model_name": info["model_name"],
                 "policy_active": True,
                 "policy_version": POLICY_VERSION,
                 "tools_ready": 0,
@@ -290,6 +301,62 @@ class GuiController(QObject):
             self._last_status = dict(fallback)
             self.status_updated.emit(fallback)
             return fallback
+
+    # ── Multi-Provider LLM Selection & Discovery API ────────────────
+
+    def _get_llm_service(self) -> Any:
+        if hasattr(self.controller.executor, "_registry"):
+            chat_tool = self.controller.executor._registry.get("llm")
+            return getattr(chat_tool, "_llm", None) or getattr(chat_tool, "llm_client", None)
+        return None
+
+    def get_llm_providers(self) -> list[ProviderInfo]:
+        return get_default_provider_registry().list_providers()
+
+    def get_active_llm_info(self) -> dict[str, Any]:
+        llm = self._get_llm_service()
+        pid = getattr(llm, "active_provider_id", "ollama")
+        pname = getattr(llm, "active_provider_name", "Ollama")
+        cls_name = getattr(llm, "active_classification", "Local")
+        model = getattr(llm, "active_model", MODEL_NAME)
+        return {
+            "provider_id": pid,
+            "provider_name": pname,
+            "classification": cls_name,
+            "model_name": model,
+            "credential_configured": is_provider_credential_configured(pid),
+        }
+
+    def is_provider_configured(self, provider_id: str) -> bool:
+        return is_provider_credential_configured(provider_id)
+
+    def discover_models(self, provider_id: str) -> list[ModelMetadata]:
+        adapter = get_default_provider_registry().create(provider_id)
+        return adapter.list_models()
+
+    def test_provider_connection(self, provider_id: str, model_id: str | None = None) -> dict[str, Any]:
+        adapter = get_default_provider_registry().create(provider_id, model=model_id or "")
+        return adapter.validate_connection()
+
+    def reload_llm_env(self) -> dict[str, str]:
+        return load_environment(override=True)
+
+    def switch_llm(self, provider_id: str, model_id: str) -> dict[str, Any]:
+        """Switch active LLM provider/model safely without interrupting active requests."""
+        if self._state in (
+            AppState.PROCESSING,
+            AppState.STREAMING,
+            AppState.WAITING_CONFIRMATION,
+            AppState.CANCEL_REQUESTED,
+        ):
+            raise RuntimeError("Cannot switch LLM provider/model while a request is active.")
+
+        llm = self._get_llm_service()
+        if llm is None or not hasattr(llm, "switch_provider"):
+            raise RuntimeError("Active LLMService does not support runtime provider switching.")
+
+        llm.switch_provider(provider_id, model_id, validate=True)
+        return self.warm_up()
 
     def get_artifacts(self) -> Sequence[Artifact]:
         """Retrieve all session artifacts from ArtifactStore."""
@@ -388,6 +455,9 @@ class GuiController(QObject):
             self.set_state(AppState.COMPLETED)
 
         self.response_completed.emit(response, record)
+        quiz_session = getattr(self.controller, "last_quiz_session", None)
+        if quiz_session is not None:
+            self.quiz_started.emit(quiz_session)
         self.set_state(AppState.IDLE)
 
     def _handle_error(self, message: str, request_id: str) -> None:

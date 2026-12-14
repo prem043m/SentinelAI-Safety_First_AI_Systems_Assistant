@@ -1,7 +1,17 @@
 from typing import Any
 
-OLLAMA_URL = "http://localhost:11434"
-MODEL_NAME = "llama3.2:1b"
+from app.config.env import (
+    get_active_model_name,
+    get_active_provider_id,
+    get_ollama_base_url,
+    load_environment,
+)
+
+load_environment()
+
+ACTIVE_PROVIDER = get_active_provider_id()
+OLLAMA_URL = get_ollama_base_url()
+MODEL_NAME = get_active_model_name()
 REQUEST_TIMEOUT = 120
 
 # Safe Default Context-Budget Settings

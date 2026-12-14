@@ -150,5 +150,12 @@ class ShellTopBar(QWidget):
 
     def update_status(self, status: dict) -> None:
         connected = bool(status.get("ollama_connected", False))
+        provider_name = status.get("provider_name") or "Ollama"
+        model_name = status.get("model_name") or ""
+        classification = status.get("classification") or "Local"
         self.local_badge.set_tone("success" if connected else "warning")
-        self.local_badge.setText("● LOCAL" if connected else "● LOCAL (OFFLINE)")
+        if model_name:
+            state_suffix = "" if connected else " (OFFLINE)"
+            self.local_badge.setText(f"● {provider_name} · {model_name} · {classification}{state_suffix}")
+        else:
+            self.local_badge.setText("● LOCAL" if connected else "● LOCAL (OFFLINE)")

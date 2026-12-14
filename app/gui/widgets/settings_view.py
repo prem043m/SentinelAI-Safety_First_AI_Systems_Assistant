@@ -20,6 +20,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -277,20 +278,88 @@ class SettingsView(QWidget):
 
         layout.addWidget(sandbox_card)
 
-        # ── Section 2: AI Model Configuration ───────────────────────
+        # ── Section 2: Models & Providers ───────────────────────────
         ai_card = QFrame()
         ai_card.setObjectName("ContentCard")
         ai_layout = QVBoxLayout(ai_card)
-        ai_layout.setSpacing(8)
+        ai_layout.setSpacing(10)
 
-        ai_hdr = QLabel("<b>AI & Inference Model</b>")
-        ai_hdr.setStyleSheet(f"font-size: 13px; color: {Theme.ACCENT_PRIMARY};")
+        ai_hdr = QLabel("<b>Models &amp; Inference Providers</b>")
+        ai_hdr.setStyleSheet(f"font-size: 13px; color: {Theme.ACCENT_PRIMARY}; background: transparent; border: none;")
         ai_layout.addWidget(ai_hdr)
 
-        ai_layout.addWidget(QLabel(f"Ollama Endpoint: <code>{OLLAMA_URL}</code>"))
-        ai_layout.addWidget(QLabel(f"Default Local Model: <code>{MODEL_NAME}</code>"))
-        ai_layout.addWidget(QLabel(f"Request Timeout: <code>{REQUEST_TIMEOUT}s</code>"))
+        combo_qss = (
+            f"QComboBox {{ background-color: {ColorTokens.BG_APP}; color: {ColorTokens.TEXT_PRIMARY}; "
+            f"border: 1px solid {ColorTokens.BORDER_DEFAULT}; border-radius: 6px; padding: 5px 10px; }}"
+        )
+
+        prov_row = QHBoxLayout()
+        prov_lbl = QLabel("Provider:")
+        prov_lbl.setStyleSheet("background: transparent; border: none;")
+        prov_row.addWidget(prov_lbl)
+        self.provider_combo = QComboBox()
+        self.provider_combo.setAccessibleName("LLM Provider")
+        self.provider_combo.setMinimumWidth(220)
+        self.provider_combo.setStyleSheet(combo_qss)
+        self.provider_combo.currentIndexChanged.connect(self._on_provider_selected)
+        prov_row.addWidget(self.provider_combo, 1)
+        ai_layout.addLayout(prov_row)
+
+        self.provider_status_lbl = QLabel("")
+        self.provider_status_lbl.setWordWrap(True)
+        self.provider_status_lbl.setStyleSheet(
+            f"color: {ColorTokens.TEXT_SECONDARY}; font-size: 11px; background: transparent; border: none;"
+        )
+        ai_layout.addWidget(self.provider_status_lbl)
+
+        model_row = QHBoxLayout()
+        model_lbl = QLabel("Model:")
+        model_lbl.setStyleSheet("background: transparent; border: none;")
+        model_row.addWidget(model_lbl)
+        self.model_combo = QComboBox()
+        self.model_combo.setAccessibleName("LLM Model")
+        self.model_combo.setMinimumWidth(220)
+        self.model_combo.setStyleSheet(combo_qss)
+        model_row.addWidget(self.model_combo, 1)
+
+        self.refresh_models_btn = QPushButton("Refresh Models")
+        self.refresh_models_btn.setObjectName("SecondaryButton")
+        self.refresh_models_btn.clicked.connect(self._refresh_models_for_selected_provider)
+        model_row.addWidget(self.refresh_models_btn)
+        ai_layout.addLayout(model_row)
+
+        ai_btn_row = QHBoxLayout()
+        self.apply_model_btn = QPushButton("Apply Model")
+        self.apply_model_btn.setObjectName("PrimaryButton")
+        self.apply_model_btn.setStyleSheet(
+            f"background-color: {Theme.ACCENT_PRIMARY}; color: {ColorTokens.BG_APP}; font-weight: 700;"
+        )
+        self.apply_model_btn.clicked.connect(self._apply_selected_model)
+        ai_btn_row.addWidget(self.apply_model_btn)
+
+        self.test_conn_btn = QPushButton("Test Connection")
+        self.test_conn_btn.setObjectName("SecondaryButton")
+        self.test_conn_btn.clicked.connect(self._test_provider_connection)
+        ai_btn_row.addWidget(self.test_conn_btn)
+
+        self.reload_env_btn = QPushButton("Reload .env")
+        self.reload_env_btn.setObjectName("SecondaryButton")
+        self.reload_env_btn.clicked.connect(self._reload_env_config)
+        ai_btn_row.addWidget(self.reload_env_btn)
+        ai_btn_row.addStretch()
+        ai_layout.addLayout(ai_btn_row)
+
+        self.model_feedback_lbl = QLabel("")
+        self.model_feedback_lbl.setWordWrap(True)
+        self.model_feedback_lbl.setStyleSheet(
+            f"color: {ColorTokens.TEXT_MUTED}; font-size: 11px; background: transparent; border: none;"
+        )
+        ai_layout.addWidget(self.model_feedback_lbl)
+
+        ai_layout.addWidget(QLabel(f"Ollama Base URL: <code>{OLLAMA_URL}</code> | Timeout: <code>{REQUEST_TIMEOUT}s</code>"))
         layout.addWidget(ai_card)
+
+        self._init_provider_selector()
 
         # ── Section 3: Security & Policy Engine ─────────────────────
         sec_card = QFrame()
@@ -462,3 +531,169 @@ class SettingsView(QWidget):
                 os.startfile(str(log_dir))
             else:
                 subprocess.Popen(["xdg-open", str(log_dir)])
+
+    # ── Multi-Provider Model Selection ─────────────────────────────
+
+    def _init_provider_selector(self) -> None:
+        self.provider_combo.blockSignals(True)
+        self.provider_combo.clear()
+        providers = []
+        if self.controller is not None and hasattr(self.controller, "get_llm_providers"):
+            try:
+                raw = self.controller.get_llm_providers()
+                if isinstance(raw, list):
+                    providers = raw
+            except Exception:
+                providers = []
+
+        if not providers:
+            self.provider_combo.addItem("Ollama — Local", "ollama")
+        else:
+            for info in providers:
+                self.provider_combo.addItem(f"{info.display_name} — {info.classification}", info.provider_id)
+
+        active_pid = "ollama"
+        if self.controller is not None and hasattr(self.controller, "get_active_llm_info"):
+            try:
+                active_info = self.controller.get_active_llm_info()
+                if isinstance(active_info, dict) and active_info.get("provider_id"):
+                    active_pid = str(active_info["provider_id"])
+            except Exception:
+                pass
+        idx = self.provider_combo.findData(active_pid)
+        if idx >= 0:
+            self.provider_combo.setCurrentIndex(idx)
+        self.provider_combo.blockSignals(False)
+        self._update_provider_status_label()
+
+    def _selected_provider_id(self) -> str:
+        data = self.provider_combo.currentData()
+        return str(data or "ollama")
+
+    def _update_provider_status_label(self) -> None:
+        pid = self._selected_provider_id()
+        if pid == "gemini":
+            configured = (
+                bool(self.controller.is_provider_configured("gemini"))
+                if self.controller is not None and hasattr(self.controller, "is_provider_configured")
+                else False
+            )
+            if configured:
+                self.provider_status_lbl.setText(
+                    "Cloud provider · GEMINI_API_KEY is configured (value hidden)."
+                )
+                self.provider_status_lbl.setStyleSheet(
+                    f"color: {Theme.STATUS_ONLINE}; font-size: 11px; background: transparent; border: none;"
+                )
+            else:
+                self.provider_status_lbl.setText(
+                    "Cloud provider · GEMINI_API_KEY is not set. Add GEMINI_API_KEY=... to .env and click Reload .env."
+                )
+                self.provider_status_lbl.setStyleSheet(
+                    f"color: {Theme.STATUS_WARNING}; font-size: 11px; background: transparent; border: none;"
+                )
+        else:
+            self.provider_status_lbl.setText(
+                f"Local provider · Queries installed models at {OLLAMA_URL}."
+            )
+            self.provider_status_lbl.setStyleSheet(
+                f"color: {ColorTokens.TEXT_SECONDARY}; font-size: 11px; background: transparent; border: none;"
+            )
+
+    def _on_provider_selected(self, _idx: int) -> None:
+        self._update_provider_status_label()
+        self._refresh_models_for_selected_provider()
+
+    def _refresh_models_for_selected_provider(self) -> None:
+        pid = self._selected_provider_id()
+        self.model_combo.clear()
+        if self.controller is None or not hasattr(self.controller, "discover_models"):
+            self.model_combo.addItem("No provider connected", "")
+            return
+        try:
+            models = self.controller.discover_models(pid)
+        except Exception as exc:
+            self.model_combo.addItem("Unavailable (see status below)", "")
+            self.model_feedback_lbl.setText(str(exc))
+            self.model_feedback_lbl.setStyleSheet(
+                f"color: {Theme.STATUS_WARNING}; font-size: 11px; background: transparent; border: none;"
+            )
+            return
+
+        if not isinstance(models, list) or not models:
+            self.model_combo.addItem("No models installed / available", "")
+            self.model_feedback_lbl.setText(f"No models found for provider '{pid}'.")
+            self.model_feedback_lbl.setStyleSheet(
+                f"color: {Theme.STATUS_WARNING}; font-size: 11px; background: transparent; border: none;"
+            )
+            return
+
+        for m in models:
+            ctx_note = f" ({m.context_window:,} ctx)" if m.context_window else ""
+            self.model_combo.addItem(f"{m.display_name}{ctx_note}", m.model_id)
+
+        active_model = ""
+        if hasattr(self.controller, "get_active_llm_info"):
+            info = self.controller.get_active_llm_info()
+            if isinstance(info, dict) and info.get("provider_id") == pid:
+                active_model = str(info.get("model_name") or "")
+        idx = self.model_combo.findData(active_model)
+        if idx >= 0:
+            self.model_combo.setCurrentIndex(idx)
+
+        self.model_feedback_lbl.setText(f"Discovered {len(models)} model(s) for {pid}.")
+        self.model_feedback_lbl.setStyleSheet(
+            f"color: {ColorTokens.TEXT_SECONDARY}; font-size: 11px; background: transparent; border: none;"
+        )
+
+    def _apply_selected_model(self) -> None:
+        pid = self._selected_provider_id()
+        model_id = str(self.model_combo.currentData() or "").strip()
+        if not model_id:
+            self.model_feedback_lbl.setText("Select or refresh an available model first.")
+            self.model_feedback_lbl.setStyleSheet(
+                f"color: {Theme.STATUS_WARNING}; font-size: 11px; background: transparent; border: none;"
+            )
+            return
+        if self.controller is None or not hasattr(self.controller, "switch_llm"):
+            return
+        try:
+            self.controller.switch_llm(pid, model_id)
+            self.model_feedback_lbl.setText(f"Active model switched to {pid}: {model_id}")
+            self.model_feedback_lbl.setStyleSheet(
+                f"color: {Theme.STATUS_ONLINE}; font-size: 11px; background: transparent; border: none;"
+            )
+        except Exception as exc:
+            self.model_feedback_lbl.setText(str(exc))
+            self.model_feedback_lbl.setStyleSheet(
+                f"color: {Theme.STATUS_ERROR}; font-size: 11px; background: transparent; border: none;"
+            )
+
+    def _test_provider_connection(self) -> None:
+        pid = self._selected_provider_id()
+        model_id = str(self.model_combo.currentData() or "").strip() or None
+        if self.controller is None or not hasattr(self.controller, "test_provider_connection"):
+            return
+        try:
+            res = self.controller.test_provider_connection(pid, model_id=model_id)
+            if res.get("connected"):
+                self.model_feedback_lbl.setText(f"Connection OK for '{pid}'.")
+                self.model_feedback_lbl.setStyleSheet(
+                    f"color: {Theme.STATUS_ONLINE}; font-size: 11px; background: transparent; border: none;"
+                )
+            else:
+                self.model_feedback_lbl.setText(str(res.get("error") or f"Could not connect to '{pid}'."))
+                self.model_feedback_lbl.setStyleSheet(
+                    f"color: {Theme.STATUS_WARNING}; font-size: 11px; background: transparent; border: none;"
+                )
+        except Exception as exc:
+            self.model_feedback_lbl.setText(str(exc))
+            self.model_feedback_lbl.setStyleSheet(
+                f"color: {Theme.STATUS_ERROR}; font-size: 11px; background: transparent; border: none;"
+            )
+
+    def _reload_env_config(self) -> None:
+        if self.controller is not None and hasattr(self.controller, "reload_llm_env"):
+            self.controller.reload_llm_env()
+        self._update_provider_status_label()
+        self._refresh_models_for_selected_provider()

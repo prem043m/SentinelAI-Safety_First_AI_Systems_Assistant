@@ -8,7 +8,7 @@ from typing import Any
 from app.registry.store import ManifestRegistry
 
 _SESSION_COMMANDS: frozenset[str] = frozenset({"help", "recent", "reset", "workspace"})
-_WORKFLOW_SLASH_COMMANDS: frozenset[str] = frozenset({"summarize", "quiz"})
+_WORKFLOW_SLASH_COMMANDS: frozenset[str] = frozenset({"summarize"})
 _UNAVAILABLE_WRITE_COMMANDS: frozenset[str] = frozenset({"create", "edit", "delete"})
 
 
@@ -166,6 +166,16 @@ class CommandParser:
                 flags=flags,
                 raw=text,
                 intent=None,
+            )
+
+        if raw_cmd == "quiz":
+            topic_or_path = " ".join(positional).strip()
+            return ParsedCommand(
+                name="quiz",
+                args=(topic_or_path,) if topic_or_path else (),
+                flags=flags,
+                raw=text,
+                intent="quiz",
             )
 
         if raw_cmd in _WORKFLOW_SLASH_COMMANDS:

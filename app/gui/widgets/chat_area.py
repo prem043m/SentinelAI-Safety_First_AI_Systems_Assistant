@@ -25,6 +25,7 @@ from app.gui.icons import IconName
 from app.gui.state import AppState
 from app.gui.theme import ColorTokens, Radii, Spacing, Theme, TypeScale
 from app.gui.widgets.confirmation_dialog import ConfirmationBanner
+from app.gui.widgets.quiz_card import InteractiveQuizCard
 from app.gui.widgets.trace_widget import TraceWidget
 
 
@@ -212,6 +213,7 @@ class ChatArea(QScrollArea):
     cancellation_submitted = Signal()
     prompt_selected = Signal(str)
     retry_requested = Signal(str)
+    quiz_restart_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -319,6 +321,19 @@ class ChatArea(QScrollArea):
         card.layout().addWidget(trace)
 
         self._scroll_to_bottom()
+
+    def show_quiz_card(self, session) -> InteractiveQuizCard:
+        """Render an interactive QuizCard in the conversation stream."""
+        row = QWidget()
+        row_layout = QHBoxLayout(row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        card = InteractiveQuizCard(session, parent=row)
+        card.start_another_requested.connect(self.quiz_restart_requested.emit)
+        row_layout.addWidget(card, 4)
+        row_layout.addStretch(1)
+        self._insert_widget(row)
+        self._scroll_to_bottom()
+        return card
 
     def show_confirmation_banner(self, intent: str, risk_level: str, message: str) -> None:
         """Render a security confirmation banner in the stream."""

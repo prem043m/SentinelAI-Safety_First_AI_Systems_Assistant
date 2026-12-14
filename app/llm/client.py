@@ -15,24 +15,89 @@ import requests
 from app.config.settings import MODEL_NAME, OLLAMA_URL, REQUEST_TIMEOUT
 from app.core.logger import RequestLogger
 from app.core.timing import record_timing, record_metadata
+from app.llm.providers import LLMProviderAdapter, LLMProviderError, ProviderErrorCategory
+from app.llm.registry import get_default_provider_registry
 from app.llm.service import LLMService
 
 logger = RequestLogger("SentinelAI.LLMClient")
 
 
 class LLMClient(LLMService):
-    """Ollama-backed LLM provider with instrumentation.
+    """Application-facing LLMService supporting runtime multi-provider switching.
 
-    Sends prompts to a local Ollama instance and returns the raw response text,
-    measuring connection and streaming latencies.
+    Defaults to local Ollama; can switch at runtime to any registered
+    ``LLMProviderAdapter`` (e.g. Ollama or Google Gemini) without modifying
+    planners, controllers, or tools.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, adapter: LLMProviderAdapter | None = None) -> None:
         self._lock = threading.Lock()
         self._active_response: requests.Response | None = None
+        self._adapter: LLMProviderAdapter | None = adapter
+
+    @property
+    def active_provider_id(self) -> str:
+        return self._adapter.provider_id if self._adapter is not None else "ollama"
+
+    @property
+    def active_provider_name(self) -> str:
+        return self._adapter.info().display_name if self._adapter is not None else "Ollama"
+
+    @property
+    def active_classification(self) -> str:
+        return self._adapter.info().classification if self._adapter is not None else "Local"
+
+    @property
+    def active_model(self) -> str:
+        return self._adapter.active_model if self._adapter is not None else MODEL_NAME
+
+    def switch_provider(
+        self,
+        provider_id: str,
+        model_id: str,
+        *,
+        validate: bool = True,
+        **kwargs: Any,
+    ) -> LLMProviderAdapter:
+        """Validate and atomically switch the active provider adapter.
+
+        If validation fails, the previous working adapter is preserved.
+        """
+        registry = get_default_provider_registry()
+        candidate = registry.create(provider_id, model=model_id, **kwargs)
+        configured, setup_msg = candidate.is_configured()
+        if not configured:
+            raise LLMProviderError(
+                ProviderErrorCategory.MISSING_CREDENTIALS,
+                setup_msg or f"Provider '{provider_id}' is missing required configuration.",
+                provider_id=provider_id,
+            )
+
+        if validate:
+            status = candidate.validate_connection()
+            if not status.get("connected", False):
+                raise LLMProviderError(
+                    ProviderErrorCategory.PROVIDER_UNAVAILABLE,
+                    str(status.get("error") or f"Provider '{provider_id}' is unavailable."),
+                    provider_id=provider_id,
+                )
+            if model_id and not status.get("model_installed", True):
+                raise LLMProviderError(
+                    ProviderErrorCategory.MODEL_UNAVAILABLE,
+                    f"Model '{model_id}' is not available on provider '{provider_id}'.",
+                    provider_id=provider_id,
+                )
+
+        with self._lock:
+            self._adapter = candidate
+        logger.info("Switched active LLM provider to '%s' (model='%s').", provider_id, model_id)
+        return candidate
 
     def abort(self) -> None:
-        """Immediately abort any active in-flight HTTP request to Ollama."""
+        """Immediately abort any active in-flight HTTP request."""
+        if self._adapter is not None:
+            self._adapter.abort()
+            return
         with self._lock:
             if self._active_response is not None:
                 logger.info("Aborting in-flight Ollama HTTP connection immediately...")
@@ -45,20 +110,9 @@ class LLMClient(LLMService):
                 self._active_response = None
 
     def generate(self, prompt: str) -> str:
-        """Send *prompt* to Ollama and return the response text.
-
-        Args:
-            prompt: The fully-constructed prompt string.
-
-        Returns:
-            The LLM's response as a plain string.
-
-        Raises:
-            requests.exceptions.ConnectionError: Ollama is unreachable.
-            requests.exceptions.Timeout: Request exceeded the timeout.
-            requests.exceptions.HTTPError: Non-2xx status code.
-            KeyError: Response JSON missing ``"response"`` key.
-        """
+        """Send *prompt* to the active LLM provider and return the response text."""
+        if self._adapter is not None:
+            return self._adapter.generate(prompt)
         url = f"{OLLAMA_URL}/api/generate"
 
         payload = {
@@ -157,6 +211,9 @@ class LLMClient(LLMService):
             requests.exceptions.Timeout: Request exceeded the timeout.
             requests.exceptions.HTTPError: Non-2xx status code.
         """
+        if self._adapter is not None:
+            yield from self._adapter.generate_stream(prompt)
+            return
         url = f"{OLLAMA_URL}/api/generate"
         payload = {
             "model": MODEL_NAME,
@@ -245,11 +302,9 @@ class LLMClient(LLMService):
         )
 
     def warm_up(self) -> dict[str, Any]:
-        """Check connection to Ollama, retrieve model status, and trigger model warming.
-
-        Returns:
-            A dictionary containing status, loaded, warm, details.
-        """
+        """Check connection to the active LLM provider and trigger model warming."""
+        if self._adapter is not None:
+            return self._adapter.warm_up()
         url_tags = f"{OLLAMA_URL}/api/tags"
         url_show = f"{OLLAMA_URL}/api/show"
         url_generate = f"{OLLAMA_URL}/api/generate"

@@ -11,6 +11,7 @@ from app.interaction.resolver import CapabilityResolver
 from app.models.plan import Plan
 from app.planner.planner import Planner
 from app.policy.rules import get_default_registry
+from app.quiz.classifier import is_document_target
 from app.registry.store import ManifestRegistry
 
 
@@ -69,6 +70,15 @@ class InteractionRouter:
                     parsed=parsed,
                     session_action=parsed.name,
                 )
+
+            if parsed.name == "quiz":
+                if not parsed.args or not is_document_target(parsed.args[0]):
+                    return RoutedRequest(
+                        mode=InteractionMode.SESSION,
+                        raw=text,
+                        parsed=parsed,
+                        session_action="quiz",
+                    )
 
             resolved = self._resolver.resolve(parsed, self._registry, context=context)
             if isinstance(resolved, ParseError):

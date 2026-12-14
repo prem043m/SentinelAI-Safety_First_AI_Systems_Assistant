@@ -134,8 +134,11 @@ class HomeView(QWidget):
     def update_status(self, status: dict) -> None:
         connected = bool(status.get("ollama_connected", False))
         model = status.get("model_name") or MODEL_NAME
+        provider_name = status.get("provider_name") or "Ollama"
+        classification = status.get("classification") or "Local"
+        self.health_card.subtitle_label.setText(f"Active: {provider_name} · {model} · {classification}")
         self.health_status_lbl.setText(
-            f"● Connected ({model})" if connected else f"● Offline ({model})"
+            f"● Connected ({provider_name} · {model})" if connected else f"● Offline ({provider_name} · {model})"
         )
         self.health_status_lbl.setStyleSheet(
             f"color: {ColorTokens.STATUS_SUCCESS if connected else ColorTokens.STATUS_WARNING}; "

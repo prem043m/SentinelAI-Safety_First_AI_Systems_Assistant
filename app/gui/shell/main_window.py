@@ -254,10 +254,12 @@ class ShellMainWindow(QMainWindow):
         self.chat_area.cancellation_submitted.connect(self.controller.cancel_confirmation)
         self.chat_area.prompt_selected.connect(self._handle_prompt_selected)
         self.chat_area.retry_requested.connect(self._handle_user_message)
+        self.chat_area.quiz_restart_requested.connect(lambda: self._use_command_in_chat("/quiz"))
 
         self.controller.state_changed.connect(self.composer.update_state)
         self.controller.token_received.connect(self.chat_area.append_stream_token)
         self.controller.response_completed.connect(self._on_response_completed)
+        self.controller.quiz_started.connect(self.chat_area.show_quiz_card)
         self.controller.confirmation_requested.connect(self._on_confirmation_requested)
         self.controller.status_updated.connect(self._on_status_updated)
         self.controller.error_occurred.connect(self.chat_area.show_error)

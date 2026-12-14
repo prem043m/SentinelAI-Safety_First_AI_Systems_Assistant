@@ -115,6 +115,13 @@ class AssistantController:
         self._was_last_request_streamed = False
         self._workflow_outcome_override: str | None = None
         self._confirmation_lock = threading.Lock()
+        self._pending_quiz: bool = False
+        self._last_quiz_session: Any = None
+
+    @property
+    def last_quiz_session(self) -> Any:
+        """The QuizSession created during the most recent request, if any."""
+        return self._last_quiz_session
 
     @property
     def authority(self) -> ArchonAuthority:
@@ -204,6 +211,14 @@ class AssistantController:
 
                     # 3. Interaction Routing & Planning
                     with timer_scope("planning"):
+                        self._last_quiz_session = None
+                        if self._pending_quiz and not message.lstrip().startswith("/"):
+                            self._pending_quiz = False
+                            response, success, outcome = self._execute_quiz_target(message.strip())
+                            with timer_scope("context_entry"):
+                                self.context_manager.add_notice(response)
+                            return response
+
                         if message.lstrip().startswith("/"):
                             routed = self.interaction_router.route(message)
                             self.last_interaction_mode = routed.mode
@@ -215,15 +230,51 @@ class AssistantController:
                                     self.context_manager.add_notice(response)
                                 return response
                             if routed.mode is InteractionMode.SESSION:
-                                outcome = "ANSWERED"
-                                success = True
-                                response = self._handle_session_command(routed.session_action or "help")
+                                if routed.session_action == "quiz":
+                                    if routed.parsed and routed.parsed.args:
+                                        response, success, outcome = self._execute_quiz_target(routed.parsed.args[0])
+                                    else:
+                                        self._pending_quiz = True
+                                        outcome = "ANSWERED"
+                                        success = True
+                                        response = (
+                                            "What would you like to be quizzed on? "
+                                            "You can give me a topic, such as Python, or a document, such as README.md."
+                                        )
+                                else:
+                                    outcome = "ANSWERED"
+                                    success = True
+                                    response = self._handle_session_command(routed.session_action or "help")
+                                with timer_scope("context_entry"):
+                                    self.context_manager.add_notice(response)
+                                return response
+                            if routed.parsed and routed.parsed.name == "quiz" and routed.parsed.args:
+                                response, success, outcome = self._execute_quiz_target(routed.parsed.args[0])
                                 with timer_scope("context_entry"):
                                     self.context_manager.add_notice(response)
                                 return response
                             assert routed.plan is not None
                             plan = routed.plan
                         else:
+                            from app.quiz import extract_natural_language_quiz_request
+
+                            is_quiz, quiz_target = extract_natural_language_quiz_request(message)
+                            if is_quiz:
+                                self.last_interaction_mode = InteractionMode.RULE
+                                if quiz_target is None:
+                                    self._pending_quiz = True
+                                    outcome = "ANSWERED"
+                                    success = True
+                                    response = (
+                                        "What would you like to be quizzed on? "
+                                        "You can give me a topic, such as Python, or a document, such as README.md."
+                                    )
+                                else:
+                                    response, success, outcome = self._execute_quiz_target(quiz_target)
+                                with timer_scope("context_entry"):
+                                    self.context_manager.add_notice(response)
+                                return response
+
                             plan = self.planner.create_plan(message)
                             self.last_interaction_mode = (
                                 InteractionMode.CHAT
@@ -834,7 +885,7 @@ class AssistantController:
                 "- /info <path> — Show file metadata\n"
                 "- /app <name> — Launch an approved application\n"
                 "- /summarize <path> — Read and summarize a file\n"
-                "- /quiz <path> — Read a file and generate a quiz\n"
+                "- /quiz [topic|path] — Start an interactive quiz on a topic or document\n"
                 "- /clip | /copy <text> — Read or write clipboard\n"
                 "- /sysinfo | /pyver | /gitver — System diagnostics\n"
                 "- /recent | /reset | /workspace remove — Session & workspace controls"
@@ -847,6 +898,71 @@ class AssistantController:
         if action == "workspace":
             return "Workspace cleared from active selection (approved folders unchanged)."
         return "Done."
+
+    def _get_llm_client(self) -> Any:
+        if hasattr(self.executor, "_registry"):
+            chat_tool = self.executor._registry.get("llm")
+            return getattr(chat_tool, "_llm", None) or getattr(chat_tool, "llm_client", None)
+        return None
+
+    def _execute_quiz_target(self, target: str) -> tuple[str, bool, str]:
+        """Execute a topic or document-grounded quiz through existing security gates."""
+        from app.quiz import (
+            QuizGenerationError,
+            generate_document_quiz,
+            generate_topic_quiz,
+            is_document_target,
+        )
+
+        clean_target = (target or "").strip().strip("'\"")
+        if not clean_target:
+            self._pending_quiz = True
+            return (
+                "What would you like to be quizzed on? "
+                "You can give me a topic, such as Python, or a document, such as README.md.",
+                True,
+                "ANSWERED",
+            )
+
+        llm_client = self._get_llm_client()
+
+        if is_document_target(clean_target):
+            read_plan = Plan(intent="read_file", tool="filesystem", parameters={"path": clean_target})
+            decision = self.policy.evaluate(read_plan)
+            if not decision.allowed:
+                return (decision.reason or f"Access denied for '{clean_target}'.", False, "DENIED")
+
+            read_result = self.executor.execute(read_plan)
+            if not read_result or not read_result.success:
+                err_msg = read_result.message if read_result else f"Could not read '{clean_target}'."
+                return (err_msg, False, "FAILED")
+
+            content = (getattr(read_result, "data", None) or {}).get("content", "")
+            try:
+                session = generate_document_quiz(clean_target, content, llm_client=llm_client)
+            except QuizGenerationError as exc:
+                return (str(exc), False, "FAILED")
+
+            self._last_quiz_session = session
+            note = f"\n\n{session.coverage_note}" if session.coverage_note else ""
+            return (
+                f"Started **{session.title}** ({session.total_questions} questions grounded in `{clean_target}`).{note}",
+                True,
+                "SUCCESS",
+            )
+
+        # Topic quiz — never touches FilesystemTool
+        try:
+            session = generate_topic_quiz(clean_target, llm_client=llm_client)
+        except QuizGenerationError as exc:
+            return (str(exc), False, "FAILED")
+
+        self._last_quiz_session = session
+        return (
+            f"Started **{session.title}** ({session.total_questions} questions on {clean_target}).",
+            True,
+            "SUCCESS",
+        )
 
     def _handle_workflow_result(
         self,
