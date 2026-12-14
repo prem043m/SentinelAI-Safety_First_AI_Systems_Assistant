@@ -86,12 +86,13 @@ def test_slash_command_parsing_validation_and_security() -> None:
     assert isinstance(trav, ParseError)
     assert trav.code == "SECURITY_TRAVERSAL"
 
-    # Unavailable write command blocked
-    unavail = parser.parse("/edit README.md", reg)
-    assert isinstance(unavail, ParseError)
+    # Unavailable write command blocked by InteractionRouter / CapabilityResolver
+    router = InteractionRouter(registry=reg)
+    unavail = router.route("/edit README.md")
+    assert unavail.error is not None
+    assert unavail.plan is None
 
     # Router routes /help to SESSION without executing tools
-    router = InteractionRouter(registry=reg)
     routed = router.route("/help")
     assert routed.mode == InteractionMode.SESSION
     assert routed.session_action == "help"

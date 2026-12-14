@@ -64,7 +64,7 @@ class CapabilitiesViewModel(BaseViewModel):
         try:
             items = self._adapter.list_capabilities()
             self._all_items = list(items)
-            self._clear_error()
+            self._set_error(None)
             return self._apply_filters()
         except Exception as exc:
             self._set_error(

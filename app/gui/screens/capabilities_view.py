@@ -186,7 +186,7 @@ class CapabilitiesView(QWidget):
 
         self.viewmodel.capabilities_updated.connect(self._render_cards)
         self.viewmodel.selection_changed.connect(self.detail_panel.set_capability)
-        self.viewmodel.error_changed.connect(self._on_error_changed)
+        self.viewmodel.error_occurred.connect(self._on_error_changed)
         self.viewmodel.loading_changed.connect(self._on_loading_changed)
         self.refresh()
 
@@ -278,6 +278,7 @@ class CapabilitiesView(QWidget):
         root.addWidget(splitter, 1)
 
     def refresh(self) -> None:
+        self._on_error_changed(None)
         self.viewmodel.refresh()
         self.registered_badge.setText(f"{self.viewmodel.total_count} Registered")
         self.available_badge.setText(f"{self.viewmodel.available_count} Available")
