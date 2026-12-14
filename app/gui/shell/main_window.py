@@ -103,6 +103,7 @@ class ShellMainWindow(QMainWindow):
         self._connect_signals()
 
         self.top_bar.set_workspaces(self.adapters.workspace.list_workspaces())
+        self._restore_chat_sessions()
         if warm_up_on_start and not self.adapters.is_demo_mode:
             self.controller.warm_up()
 
@@ -182,6 +183,8 @@ class ShellMainWindow(QMainWindow):
 
         # 7. Settings (opened from Top Bar)
         self.settings_view = SettingsView(controller=self.controller, parent=self)
+        self.chat_area.set_details_mode(self.settings_view.details_mode_combo.currentText())
+        self.settings_view.details_mode_changed.connect(self.chat_area.set_details_mode)
         self._register_view(ViewMode.SETTINGS, self.settings_view)
 
         self.splitter.addWidget(self.view_stack)
@@ -243,6 +246,10 @@ class ShellMainWindow(QMainWindow):
 
         self.sidebar.view_changed.connect(self.switch_view)
         self.sidebar.clear_session_requested.connect(self._handle_clear_session)
+        self.sidebar.new_chat_requested.connect(self._handle_new_session)
+        self.sidebar.session_selected.connect(self._handle_switch_session)
+        self.sidebar.session_rename_requested.connect(self.controller.rename_session)
+        self.sidebar.session_delete_requested.connect(self._handle_delete_session)
 
         self.inspector.close_requested.connect(self.toggle_inspector)
         self.splitter.splitterMoved.connect(self._on_splitter_moved)
@@ -266,6 +273,37 @@ class ShellMainWindow(QMainWindow):
         self.controller.status_updated.connect(self._on_status_updated)
         self.controller.error_occurred.connect(self.chat_area.show_error)
         self.controller.sandbox_updated.connect(self._refresh_workspaces)
+        self.controller.sessions_updated.connect(self._refresh_sidebar_sessions)
+        self.controller.session_changed.connect(lambda _sid: self._refresh_sidebar_sessions())
+
+    def _restore_chat_sessions(self) -> None:
+        self._refresh_sidebar_sessions()
+        sid = getattr(self.controller, "active_session_id", None)
+        if isinstance(sid, str) and sid:
+            msgs = self.controller.get_session_messages()
+            if isinstance(msgs, list) and msgs:
+                self.chat_area.load_session_messages(msgs)
+
+    def _refresh_sidebar_sessions(self, *_args: object) -> None:
+        self.sidebar.set_sessions(
+            self.controller.list_sessions(),
+            active_session_id=self.controller.active_session_id,
+        )
+
+    def _handle_new_session(self) -> None:
+        self.controller.create_new_session()
+        self.chat_area.clear_chat()
+        self.switch_view(ViewMode.CHAT)
+        self.composer.input_edit.setFocus()
+
+    def _handle_switch_session(self, session_id: str) -> None:
+        messages = self.controller.switch_session(session_id)
+        self.chat_area.load_session_messages(messages)
+        self.switch_view(ViewMode.CHAT)
+
+    def _handle_delete_session(self, session_id: str) -> None:
+        self.controller.delete_session(session_id)
+        self.chat_area.load_session_messages(self.controller.get_session_messages())
 
     def _refresh_workspaces(self) -> None:
         self.top_bar.set_workspaces(self.adapters.workspace.list_workspaces())

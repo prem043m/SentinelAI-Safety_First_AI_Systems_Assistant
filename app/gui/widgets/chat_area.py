@@ -235,12 +235,28 @@ class ChatArea(QScrollArea):
 
         self.setWidget(self._container)
         self._active_assistant_card: MessageCard | None = None
+        self._current_request_card: MessageCard | None = None
         self._active_confirmation_banner: ConfirmationBanner | None = None
+        self._pending_approval_note: str | None = None
+        self._details_mode: str = "Auto"
         self._last_user_row: QWidget | None = None
         self._last_user_text: str = ""
 
+    def set_details_mode(self, mode: str) -> None:
+        """Set execution details expansion mode ('Auto', 'Always', 'Never')."""
+        if mode not in ("Auto", "Always", "Never"):
+            return
+        self._details_mode = mode
+        for tw in self._container.findChildren(TraceWidget):
+            tw.set_details_mode(mode)
+
+    def details_mode(self) -> str:
+        return self._details_mode
+
     def add_user_message(self, text: str) -> None:
         """Add a user message card right-aligned."""
+        self._current_request_card = None
+        self._pending_approval_note = None
         row = QWidget()
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
@@ -267,6 +283,7 @@ class ChatArea(QScrollArea):
         row_layout.addStretch(1)
 
         self._active_assistant_card = card
+        self._current_request_card = card
         self._insert_widget(row)
         self._scroll_to_bottom()
 
@@ -274,6 +291,8 @@ class ChatArea(QScrollArea):
         """Remove an unused active assistant card from the conversation layout."""
         card = self._active_assistant_card
         self._active_assistant_card = None
+        if self._current_request_card is card:
+            self._current_request_card = None
         if card is None:
             return
         row = card.parentWidget()
@@ -303,7 +322,7 @@ class ChatArea(QScrollArea):
             self._scroll_to_bottom()
 
     def finish_assistant_message(self, full_text: str, record: ExecutionRecord | None = None) -> None:
-        """Finalize the active message or add a completed card, and attach the trace widget."""
+        """Finalize the active message or add a completed card, and attach the unified Details widget."""
         if self._active_assistant_card:
             self._active_assistant_card.set_content(full_text)
             card = self._active_assistant_card
@@ -318,25 +337,55 @@ class ChatArea(QScrollArea):
             row_layout.addStretch(1)
             self._insert_widget(row)
 
-        # Attach collapsible trace and 'Explain What Happened' panel
-        trace = TraceWidget(record=record, parent=card)
-        card.layout().addWidget(trace)
-
+        self._current_request_card = card
+        trace = self._ensure_trace_widget(card)
+        if self._pending_approval_note:
+            trace.set_approval_note(self._pending_approval_note)
+            self._pending_approval_note = None
+        trace.set_record(record)
         self._scroll_to_bottom()
 
-    def show_lifecycle_card(self, record) -> ExecutionLifecycleCard:
-        """Render an ExecutionLifecycleCard in the conversation stream."""
+    def _ensure_trace_widget(self, card: MessageCard) -> TraceWidget:
+        existing = getattr(card, "_trace_widget", None)
+        if isinstance(existing, TraceWidget):
+            return existing
+        trace = TraceWidget(details_mode=self._details_mode, parent=card)
+        trace.retry_requested.connect(self.lifecycle_retry_requested.emit)
+        card.layout().addWidget(trace)
+        card._trace_widget = trace  # type: ignore[attr-defined]
+        return trace
+
+    def show_lifecycle_card(self, record) -> TraceWidget | None:
+        """Fold ExecutionLifecycleRecord into the current request's single message block."""
+        if self._current_request_card is not None:
+            trace = self._ensure_trace_widget(self._current_request_card)
+            trace.attach_lifecycle(record)
+            self._scroll_to_bottom()
+            return trace
+
+        # If an approval banner is currently pending without a message card yet,
+        # avoid adding a second standalone card below the banner.
+        from app.core.lifecycle import LifecycleState
+        if getattr(record, "state", None) == LifecycleState.AWAITING_APPROVAL and self._active_confirmation_banner is not None:
+            return None
+
         row = QWidget()
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
-        card = ExecutionLifecycleCard(record, parent=row)
-        card.retry_requested.connect(self.lifecycle_retry_requested.emit)
-        card.setMaximumWidth(820)
+        summary = getattr(record, "failure_explanation", "") or getattr(record, "result_summary", "") or ""
+        card = MessageCard(is_user=False, content=summary, parent=row)
+        card.setMaximumWidth(850)
         row_layout.addWidget(card, 4)
         row_layout.addStretch(1)
+        self._current_request_card = card
+        trace = self._ensure_trace_widget(card)
+        if self._pending_approval_note:
+            trace.set_approval_note(self._pending_approval_note)
+            self._pending_approval_note = None
+        trace.attach_lifecycle(record)
         self._insert_widget(row)
         self._scroll_to_bottom()
-        return card
+        return trace
 
     def show_quiz_card(self, session) -> InteractiveQuizCard:
         """Render an interactive QuizCard in the conversation stream."""
@@ -399,11 +448,28 @@ class ChatArea(QScrollArea):
             widget = item.widget() if item is not None else None
             if widget is not None and widget is not self._welcome_widget:
                 self._layout.takeAt(idx)
+                widget.setParent(None)
                 widget.deleteLater()
         self._active_assistant_card = None
+        self._current_request_card = None
         self._active_confirmation_banner = None
+        self._pending_approval_note = None
         self._last_user_row = None
         self._welcome_widget.setVisible(True)
+
+    def load_session_messages(self, messages: list[Any]) -> None:
+        """Restore a persisted ChatStore session into the conversation view."""
+        self.clear_chat()
+        if not messages:
+            return
+        for msg in messages:
+            role = getattr(msg, "role", "")
+            content = getattr(msg, "content", "")
+            if role == "user":
+                self.add_user_message(content)
+            elif role == "assistant":
+                self.finish_assistant_message(content, record=None)
+        self._scroll_to_bottom()
 
     def _insert_widget(self, widget: QWidget) -> None:
         self._welcome_widget.setVisible(False)
@@ -415,13 +481,19 @@ class ChatArea(QScrollArea):
         QTimer.singleShot(20, lambda: self.verticalScrollBar().setValue(self.verticalScrollBar().maximum()))
 
     def _handle_approved(self) -> None:
-        if self._active_confirmation_banner is not None:
-            self._active_confirmation_banner.collapse_as_resolved("Approved")
+        banner = self._active_confirmation_banner
+        if banner is not None:
+            banner.collapse_as_resolved("Approved")
+            self._pending_approval_note = f"Approved: {banner.intent}"
             self._active_confirmation_banner = None
+            self._remove_row(banner)
         self.approval_submitted.emit()
 
     def _handle_cancelled(self) -> None:
-        if self._active_confirmation_banner is not None:
-            self._active_confirmation_banner.collapse_as_resolved("Cancelled")
+        banner = self._active_confirmation_banner
+        if banner is not None:
+            banner.collapse_as_resolved("Cancelled")
+            self._pending_approval_note = f"Cancelled: {banner.intent}"
             self._active_confirmation_banner = None
+            self._remove_row(banner)
         self.cancellation_submitted.emit()

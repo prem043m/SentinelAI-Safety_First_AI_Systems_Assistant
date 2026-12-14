@@ -5,7 +5,9 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QInputDialog,
     QLabel,
+    QMenu,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -27,6 +29,10 @@ class ShellSidebar(QWidget):
 
     view_changed = Signal(ViewMode)
     clear_session_requested = Signal()
+    new_chat_requested = Signal()
+    session_selected = Signal(str)
+    session_rename_requested = Signal(str, str)
+    session_delete_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -84,6 +90,29 @@ class ShellSidebar(QWidget):
         self.artifacts_btn = self._add_nav_button(
             nav_layout, ViewMode.ARTIFACTS, "Artifacts", IconName.ARTIFACTS
         )
+
+        nav_layout.addSpacing(Spacing.SM)
+
+        # RECENT CHATS group (Phase 1.5-D ChatStore)
+        self._add_section_header(nav_layout, "RECENT CHATS")
+        self.new_chat_btn = QPushButton("+ New Chat", self)
+        self.new_chat_btn.setAccessibleName("New Chat")
+        self.new_chat_btn.setCursor(Qt.PointingHandCursor)
+        self.new_chat_btn.setStyleSheet(
+            f"QPushButton {{ background-color: {ColorTokens.BG_ELEVATED}; color: {ColorTokens.TEXT_ACTIVE}; "
+            f"border: 1px solid {ColorTokens.BORDER_DEFAULT}; border-radius: {Radii.ITEM}px; "
+            f"padding: 6px 10px; font-size: {TypeScale.CAPTION_PX}px; font-weight: 600; text-align: left; }}"
+            f"QPushButton:hover {{ border-color: {ColorTokens.ACCENT_PRIMARY}; background-color: {ColorTokens.BG_SURFACE}; }}"
+        )
+        self.new_chat_btn.clicked.connect(self.new_chat_requested.emit)
+        nav_layout.addWidget(self.new_chat_btn)
+
+        self._sessions_container = QWidget(nav_container)
+        self._sessions_layout = QVBoxLayout(self._sessions_container)
+        self._sessions_layout.setContentsMargins(0, 2, 0, 0)
+        self._sessions_layout.setSpacing(2)
+        nav_layout.addWidget(self._sessions_container)
+        self._session_buttons: list[QPushButton] = []
 
         nav_layout.addStretch(1)
         scroll.setWidget(nav_container)
@@ -183,6 +212,9 @@ class ShellSidebar(QWidget):
         for lbl in self._section_labels:
             lbl.setVisible(not collapsed)
 
+        self.new_chat_btn.setVisible(not collapsed)
+        self._sessions_container.setVisible(not collapsed)
+
         for btn, label, _icon_name in self._nav_buttons.values():
             btn.setText("" if collapsed else label)
 
@@ -212,3 +244,47 @@ class ShellSidebar(QWidget):
         for m, (btn, _label, icon_name) in self._nav_buttons.items():
             color = ColorTokens.ACCENT_PRIMARY if m == mode else ColorTokens.TEXT_SECONDARY
             btn.setIcon(load_svg_icon(icon_name, color=color, size=16))
+
+    def set_sessions(self, sessions: list[object], active_session_id: str | None = None) -> None:
+        """Populate Recent Chats buttons with switch, rename, and delete actions."""
+        for btn in self._session_buttons:
+            self._sessions_layout.removeWidget(btn)
+            btn.setParent(None)
+            btn.deleteLater()
+        self._session_buttons.clear()
+
+        for sess in sessions[:12]:
+            sid = str(getattr(sess, "id", ""))
+            title = str(getattr(sess, "title", "New Chat"))
+            is_active = bool(active_session_id and sid == active_session_id)
+            btn = QPushButton(title, self._sessions_container)
+            btn.setToolTip(f"{title} (Right-click to rename or delete)")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setCheckable(True)
+            btn.setChecked(is_active)
+            btn.setStyleSheet(
+                f"QPushButton {{ background: {'rgba(66, 217, 255, 0.12)' if is_active else 'transparent'}; "
+                f"color: {ColorTokens.TEXT_ACTIVE if is_active else ColorTokens.TEXT_SECONDARY}; "
+                f"text-align: left; padding: 5px 8px; border: none; border-radius: {Radii.ITEM}px; "
+                f"font-size: {TypeScale.CAPTION_PX}px; }}"
+                f"QPushButton:hover {{ background-color: {ColorTokens.BG_SURFACE}; color: {ColorTokens.TEXT_PRIMARY}; }}"
+            )
+            btn.clicked.connect(lambda _c=False, x=sid: self.session_selected.emit(x))
+            btn.setContextMenuPolicy(Qt.CustomContextMenu)
+            btn.customContextMenuRequested.connect(
+                lambda pos, b=btn, x=sid, t=title: self._show_session_menu(b, pos, x, t)
+            )
+            self._sessions_layout.addWidget(btn)
+            self._session_buttons.append(btn)
+
+    def _show_session_menu(self, btn: QPushButton, pos, session_id: str, current_title: str) -> None:
+        menu = QMenu(btn)
+        rename_act = menu.addAction("Rename")
+        delete_act = menu.addAction("Delete")
+        chosen = menu.exec(btn.mapToGlobal(pos))
+        if chosen == rename_act:
+            new_title, ok = QInputDialog.getText(self, "Rename Chat", "Session title:", text=current_title)
+            if ok and new_title.strip():
+                self.session_rename_requested.emit(session_id, new_title.strip())
+        elif chosen == delete_act:
+            self.session_delete_requested.emit(session_id)

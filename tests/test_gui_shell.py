@@ -6,13 +6,14 @@ from unittest.mock import MagicMock
 
 from PySide6.QtCore import QSettings
 
+from app.core.chat_store import ChatStore
 from app.gui.adapters import AdapterMode
 from app.gui.controllers.gui_controller import GuiController
 from app.gui.shell import ShellMainWindow, ShellSidebar
 from app.gui.state import ViewMode
 
 
-def _make_mock_controller() -> GuiController:
+def _make_mock_controller(tmp_path=None) -> GuiController:
     backend = MagicMock()
     backend.warm_up.return_value = {"connected": True}
     backend.context_manager = MagicMock()
@@ -21,7 +22,8 @@ def _make_mock_controller() -> GuiController:
     backend.history.list_records.return_value = []
     backend.executor = MagicMock()
     backend.executor._registry = {}
-    return GuiController(controller=backend)
+    store = ChatStore(db_path=(tmp_path / "chats.db")) if tmp_path is not None else None
+    return GuiController(controller=backend, chat_store=store)
 
 
 def _make_settings(tmp_path) -> QSettings:
@@ -121,7 +123,7 @@ def test_shell_ctrl_k_focuses_search_without_clearing_session(qapp, tmp_path) ->
 
 
 def test_chat_welcome_lifecycle_and_prompt_selection(qapp, tmp_path) -> None:
-    ctrl = _make_mock_controller()
+    ctrl = _make_mock_controller(tmp_path)
     ctrl.clear_session = MagicMock()
     window = ShellMainWindow(
         controller=ctrl,

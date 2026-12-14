@@ -19,6 +19,7 @@ from app.artifacts.models import Artifact
 from app.config.env import is_provider_credential_configured, load_environment
 from app.config.settings import MODEL_NAME
 from app.controller.assistant_controller import AssistantController
+from app.core.chat_store import ChatMessage, ChatSession, ChatStore
 from app.core.history import ExecutionRecord
 from app.gui.state import AppState
 from app.llm.providers import LLMProviderError, ModelMetadata, ProviderInfo
@@ -111,10 +112,18 @@ class GuiController(QObject):
     sandbox_updated = Signal()
     quiz_started = Signal(object)  # QuizSession
     lifecycle_updated = Signal(object)  # ExecutionLifecycleRecord
+    session_changed = Signal(str)  # active session_id ("" when none)
+    sessions_updated = Signal(list)  # list[ChatSession]
 
-    def __init__(self, controller: AssistantController | None = None) -> None:
+    def __init__(
+        self,
+        controller: AssistantController | None = None,
+        chat_store: ChatStore | None = None,
+    ) -> None:
         super().__init__()
         self.controller = controller or AssistantController()
+        self.chat_store = chat_store if chat_store is not None else ChatStore()
+        self._active_session_id: str | None = None
         self._state: AppState = AppState.IDLE
         self._worker: BackendWorker | None = None
         self._tokens_streamed = False
@@ -127,6 +136,10 @@ class GuiController(QObject):
             "tools_ready": 0,
             "workflow_status": "Idle",
         }
+        recent = self.chat_store.list_sessions(limit=1)
+        if recent:
+            self._active_session_id = recent[0].id
+            self._hydrate_context_from_session(recent[0].id)
 
     @property
     def state(self) -> AppState:
@@ -149,7 +162,87 @@ class GuiController(QObject):
         if not trimmed:
             return False
 
-        return self._start_worker(message=trimmed)
+        accepted = self._start_worker(message=trimmed)
+        if accepted:
+            if self._active_session_id is None:
+                sess = self.chat_store.create_session()
+                self._active_session_id = sess.id
+                self.session_changed.emit(sess.id)
+            self.chat_store.append_message(self._active_session_id, "user", trimmed)
+            self.sessions_updated.emit(self.list_sessions())
+        return accepted
+
+    # ── Persistent Chat Sessions (Phase 1.5-D ChatStore) ───────────
+
+    @property
+    def active_session_id(self) -> str | None:
+        return self._active_session_id
+
+    def list_sessions(self, limit: int = 30) -> list[ChatSession]:
+        return self.chat_store.list_sessions(limit=limit)
+
+    def get_session_messages(self, session_id: str | None = None) -> list[ChatMessage]:
+        sid = session_id if session_id is not None else self._active_session_id
+        if not sid:
+            return []
+        return self.chat_store.get_messages(sid)
+
+    def create_new_session(self, title: str = "New Chat") -> ChatSession:
+        self.controller.context_manager.clear()
+        self.controller.history.clear()
+        sess = self.chat_store.create_session(title=title)
+        self._active_session_id = sess.id
+        self.session_changed.emit(sess.id)
+        self.sessions_updated.emit(self.list_sessions())
+        return sess
+
+    def switch_session(self, session_id: str) -> list[ChatMessage]:
+        sess = self.chat_store.get_session(session_id)
+        if sess is None:
+            return []
+        self._active_session_id = sess.id
+        messages = self._hydrate_context_from_session(sess.id)
+        self.session_changed.emit(sess.id)
+        self.sessions_updated.emit(self.list_sessions())
+        return messages
+
+    def rename_session(self, session_id: str, title: str) -> bool:
+        ok = self.chat_store.rename_session(session_id, title)
+        if ok:
+            self.sessions_updated.emit(self.list_sessions())
+        return ok
+
+    def delete_session(self, session_id: str) -> bool:
+        ok = self.chat_store.delete_session(session_id)
+        if not ok:
+            return False
+        if self._active_session_id == session_id:
+            self.controller.context_manager.clear()
+            remaining = self.chat_store.list_sessions(limit=1)
+            if remaining:
+                self._active_session_id = remaining[0].id
+                self._hydrate_context_from_session(remaining[0].id)
+            else:
+                self._active_session_id = None
+            self.session_changed.emit(self._active_session_id or "")
+        self.sessions_updated.emit(self.list_sessions())
+        return True
+
+    def _hydrate_context_from_session(self, session_id: str) -> list[ChatMessage]:
+        messages = self.chat_store.get_messages(session_id)
+        ctx = getattr(self.controller, "context_manager", None)
+        if ctx is None:
+            return messages
+        # Never wipe an active pending confirmation when wrapping an existing controller
+        if getattr(ctx, "pending_confirmation", None) is not None:
+            return messages
+        ctx.clear()
+        for msg in messages:
+            if msg.role == "user":
+                ctx.add_user_message(msg.content)
+            elif msg.role == "assistant":
+                ctx.add_assistant_message(msg.content)
+        return messages
 
     def _start_worker(
         self,
@@ -380,9 +473,11 @@ class GuiController(QObject):
         return self.controller.history.list_records()
 
     def clear_session(self) -> None:
-        """Clear conversation context, artifacts, and history."""
+        """Clear current in-memory conversation context and start a fresh active session."""
         self.controller.context_manager.clear()
         self.controller.history.clear()
+        self._active_session_id = None
+        self.session_changed.emit("")
         self.set_state(AppState.IDLE)
 
     # ── Archon Sandbox Management API (Phase A7) ───────────────────
@@ -466,6 +561,12 @@ class GuiController(QObject):
             self.set_state(AppState.CANCELLED)
         else:
             self.set_state(AppState.COMPLETED)
+
+        if self._active_session_id and response and not was_cancelled:
+            req_id = getattr(record, "request_id", "") if record is not None else ""
+            meta = {"request_id": req_id} if req_id else None
+            self.chat_store.append_message(self._active_session_id, "assistant", response, metadata=meta)
+            self.sessions_updated.emit(self.list_sessions())
 
         self.response_completed.emit(response, record)
         quiz_session = getattr(self.controller, "last_quiz_session", None)
