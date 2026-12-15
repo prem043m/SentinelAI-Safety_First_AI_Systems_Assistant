@@ -10,6 +10,7 @@ from app.gui.adapters.ports import (
     ApprovalAck,
     ApprovalPresentationDTO,
     ApprovedRootPresentationDTO,
+    ArtifactActionResult,
     ArtifactPresentationDTO,
     ArtifactPreviewDTO,
     CapabilityPresentationDTO,
@@ -23,6 +24,7 @@ from app.gui.adapters.ports import (
     TimelineStepDTO,
     UIErrorDTO,
     WorkspacePresentationDTO,
+    WorkspaceValidationResult,
 )
 from app.gui.contracts.models import ApprovalDecisionEnum
 from app.gui.icons import IconName
@@ -127,7 +129,12 @@ class HttpCapabilityAdapter:
         for cap in self.list_capabilities():
             if cap.capability_id == capability_id:
                 return cap
-        return None
+    def authorize_artifact_path(self, artifact_id: str) -> ArtifactActionResult:
+        return ArtifactActionResult(
+            allowed=False,
+            status="unavailable",
+            reason="Direct file reveal is not supported in HTTP mode.",
+        )
 
     def list_commands(self) -> list[CommandPresentationDTO]:
         return [
@@ -186,6 +193,23 @@ class HttpWorkspaceAdapter:
     def list_directory(self, path: str) -> list[FileNodePresentationDTO]:
         return []
 
+    def validate_workspace_path(self, path: str) -> WorkspaceValidationResult:
+        for w in self._client.list_workspaces():
+            if path == w.root_path:
+                return WorkspaceValidationResult(
+                    valid=True,
+                    path=path,
+                    root_path=w.root_path,
+                    status="ready",
+                    reason="Workspace ready.",
+                )
+        return WorkspaceValidationResult(
+            valid=False,
+            path=path,
+            status="unavailable",
+            reason="Remote directory validation is not supported in HTTP mode.",
+        )
+
 
 class HttpActivityAdapter:
     """ActivityAdapter stub for HTTP mode."""
@@ -231,3 +255,10 @@ class HttpArtifactAdapter:
                     size_bytes=a.size_bytes,
                 )
         return None
+
+    def authorize_artifact_path(self, artifact_id: str) -> ArtifactActionResult:
+        return ArtifactActionResult(
+            allowed=False,
+            status="unavailable",
+            reason="Direct file reveal is not supported in HTTP mode.",
+        )

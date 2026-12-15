@@ -16,6 +16,7 @@ from app.gui.adapters.ports import (
     ApprovalPresentationDTO,
     ApprovalStatus,
     ApprovedRootPresentationDTO,
+    ArtifactActionResult,
     ArtifactPresentationDTO,
     ArtifactPreviewDTO,
     AutomationRecipeDTO,
@@ -26,6 +27,9 @@ from app.gui.adapters.ports import (
     ExecutionEventListener,
     ExecutionPresentationDTO,
     FileNodePresentationDTO,
+    GlobalSearchRequest,
+    GlobalSearchResponseDTO,
+    GlobalSearchResultDTO,
     OutcomeCategory,
     ReadinessState,
     SubmissionResult,
@@ -33,6 +37,7 @@ from app.gui.adapters.ports import (
     TimelineStepDTO,
     UIErrorDTO,
     WorkspacePresentationDTO,
+    WorkspaceValidationResult,
 )
 from app.gui.state import ExecutionState
 
@@ -288,6 +293,23 @@ class MockWorkspaceAdapter:
     def get_approved_roots(self) -> list[ApprovedRootPresentationDTO]:
         return list(self._ROOTS)
 
+    def validate_workspace_path(self, path: str) -> WorkspaceValidationResult:
+        for r in self._ROOTS:
+            if path == r.path or path.startswith(r.path + "\\"):
+                return WorkspaceValidationResult(
+                    valid=True,
+                    path=path,
+                    root_path=r.path,
+                    status="ready",
+                    reason="Demo workspace ready.",
+                )
+        return WorkspaceValidationResult(
+            valid=False,
+            path=path,
+            status="access_denied",
+            reason="Path is outside demo approved roots.",
+        )
+
 
 class MockActivityAdapter:
     """Deterministic fixture activity adapter."""
@@ -369,6 +391,13 @@ class MockArtifactAdapter:
             mime_hint="text/markdown",
         )
 
+    def authorize_artifact_path(self, artifact_id: str) -> ArtifactActionResult:
+        return ArtifactActionResult(
+            allowed=False,
+            status="unavailable",
+            reason="Demo artifact has no real file on disk.",
+        )
+
 
 class MockAutomationAdapter:
     """Deterministic fixture automation adapter (still marked COMING_LATER)."""
@@ -389,3 +418,49 @@ class MockAutomationAdapter:
 
     def unavailable_reason(self) -> str | None:
         return "DEMO MODE preview — Automations arrive in Phase 5."
+
+
+class MockSearchAdapter:
+    """Deterministic fixture search adapter for DEMO MODE."""
+
+    mode: AdapterMode = AdapterMode.MOCK
+
+    def supported_sources(self) -> tuple[str, ...]:
+        return ("conversations", "activity", "artifacts", "capabilities")
+
+    def unavailable_sources(self) -> dict[str, str]:
+        return {
+            "workspace_files": "Workspace file-content indexing is not implemented in this milestone."
+        }
+
+    def search(self, request: GlobalSearchRequest) -> GlobalSearchResponseDTO:
+        q = (request.query or "").strip().lower()
+        if not q:
+            return GlobalSearchResponseDTO(
+                query="",
+                results=[],
+                source_errors={},
+                unavailable_sources=self.unavailable_sources(),
+                total_count=0,
+            )
+        allowed = set(request.source_types) if request.source_types else set(self.supported_sources())
+        candidates: list[GlobalSearchResultDTO] = []
+        if "artifacts" in allowed and ("readme" in q or "demo" in q or "summary" in q):
+            candidates.append(
+                GlobalSearchResultDTO(
+                    result_id="art:demo-art-1",
+                    source_type="artifacts",
+                    title="README_summary.md",
+                    excerpt="Demo summary artifact",
+                    timestamp_iso="2026-12-13T10:00:01Z",
+                    resource_id="demo-art-1",
+                    subtitle="TEXT_SUMMARY · 342 B",
+                )
+            )
+        return GlobalSearchResponseDTO(
+            query=request.query.strip(),
+            results=candidates[: request.limit],
+            source_errors={},
+            unavailable_sources=self.unavailable_sources(),
+            total_count=len(candidates),
+        )

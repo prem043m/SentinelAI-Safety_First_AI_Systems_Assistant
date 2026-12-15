@@ -5,7 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
+
+from app.config.credentials import (
+    CredentialStorageError,
+    build_target_name,
+    get_credential_backend,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,10 +75,101 @@ def get_ollama_base_url() -> str:
 
 
 def get_provider_credential(provider_id: str) -> str:
-    spec = PROVIDER_ENV_SPECS.get((provider_id or "").strip().lower())
+    """Resolve provider credential: Windows Credential Manager -> env / .env."""
+    pid = (provider_id or "").strip().lower()
+    spec = PROVIDER_ENV_SPECS.get(pid)
     if spec is None or not spec.credential_env:
         return ""
+    backend = get_credential_backend()
+    if backend.is_supported():
+        try:
+            stored = backend.read(build_target_name(pid, spec.credential_env))
+            if stored:
+                return stored.strip()
+        except CredentialStorageError:
+            pass
     return os.environ.get(spec.credential_env, "").strip()
+
+
+def get_credential_status(provider_id: str) -> dict[str, Any]:
+    """Return non-secret credential status & source metadata for *provider_id*."""
+    pid = (provider_id or "").strip().lower()
+    spec = PROVIDER_ENV_SPECS.get(pid)
+    if spec is None or not spec.credential_env:
+        return {
+            "provider_id": pid,
+            "requires_credential": False,
+            "configured": True,
+            "source": "none_required",
+            "in_credential_manager": False,
+            "in_env": False,
+            "conflict": False,
+            "credential_manager_supported": get_credential_backend().is_supported(),
+            "env_var": None,
+        }
+
+    env_val = os.environ.get(spec.credential_env, "").strip()
+    in_env = bool(env_val)
+    backend = get_credential_backend()
+    supported = backend.is_supported()
+    in_wcm = False
+    wcm_error: str | None = None
+    if supported:
+        try:
+            wcm_val = backend.read(build_target_name(pid, spec.credential_env))
+            in_wcm = bool(wcm_val and wcm_val.strip())
+        except CredentialStorageError as exc:
+            wcm_error = str(exc)
+
+    source = "credential_manager" if in_wcm else ("env" if in_env else "none")
+    return {
+        "provider_id": pid,
+        "requires_credential": True,
+        "configured": in_wcm or in_env,
+        "source": source,
+        "in_credential_manager": in_wcm,
+        "in_env": in_env,
+        "conflict": in_wcm and in_env,
+        "credential_manager_supported": supported,
+        "env_var": spec.credential_env,
+        "error": wcm_error,
+    }
+
+
+def set_provider_credential(provider_id: str, secret: str) -> None:
+    """Store *secret* in Windows Credential Manager without modifying .env."""
+    pid = (provider_id or "").strip().lower()
+    spec = PROVIDER_ENV_SPECS.get(pid)
+    if spec is None or not spec.credential_env:
+        raise ValueError(f"Provider '{provider_id}' does not use an API credential.")
+    clean = (secret or "").strip()
+    if not clean:
+        raise ValueError("Credential value cannot be empty.")
+    backend = get_credential_backend()
+    backend.write(build_target_name(pid, spec.credential_env), pid, clean)
+
+
+def delete_provider_credential(provider_id: str) -> bool:
+    """Delete *provider_id* credential from Windows Credential Manager (preserves .env)."""
+    pid = (provider_id or "").strip().lower()
+    spec = PROVIDER_ENV_SPECS.get(pid)
+    if spec is None or not spec.credential_env:
+        return False
+    backend = get_credential_backend()
+    return backend.delete(build_target_name(pid, spec.credential_env))
+
+
+def migrate_env_credential_to_store(provider_id: str) -> bool:
+    """Explicitly copy .env/environment credential to Windows Credential Manager without deleting .env."""
+    pid = (provider_id or "").strip().lower()
+    spec = PROVIDER_ENV_SPECS.get(pid)
+    if spec is None or not spec.credential_env:
+        return False
+    env_val = os.environ.get(spec.credential_env, "").strip()
+    if not env_val:
+        raise ValueError(f"{spec.credential_env} is not set in .env or environment.")
+    set_provider_credential(pid, env_val)
+    return True
 
 
 def is_provider_credential_configured(provider_id: str) -> bool:
@@ -96,11 +193,19 @@ def redact_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
     """Remove any configured provider credentials from *text* before logging or UI display."""
     result = text or ""
     candidates: list[str] = []
-    for spec in PROVIDER_ENV_SPECS.values():
+    backend = get_credential_backend()
+    for pid, spec in PROVIDER_ENV_SPECS.items():
         if spec.credential_env:
             val = os.environ.get(spec.credential_env, "").strip()
             if val:
                 candidates.append(val)
+            if backend.is_supported():
+                try:
+                    wcm_val = backend.read(build_target_name(pid, spec.credential_env))
+                    if wcm_val and wcm_val.strip():
+                        candidates.append(wcm_val.strip())
+                except CredentialStorageError:
+                    pass
     for sec in extra_secrets:
         if sec and sec.strip():
             candidates.append(sec.strip())

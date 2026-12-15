@@ -213,6 +213,18 @@ class FileNodePresentationDTO:
     is_dir: bool
     size_bytes: int | None = None
     access_scope: str = "Read-only"
+    modified_ts: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceValidationResult:
+    """Structured result of Archon-backed workspace path validation."""
+
+    valid: bool
+    path: str
+    root_path: str | None = None
+    status: str = "ready"
+    reason: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +251,12 @@ class ArtifactPresentationDTO:
     summary: str = ""
     originating_execution_id: str | None = None
     disk_path: str | None = None
+    request_id: str = ""
+    originating_task: str = ""
+    location_label: str = "Session Store (In-Memory)"
+    disk_accessible: bool = False
+    access_status: str = "in_memory"
+    access_reason: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,6 +268,54 @@ class ArtifactPreviewDTO:
     content_preview: str
     truncated: bool = False
     mime_hint: str = "text/plain"
+    preview_available: bool = True
+    unavailable_reason: str = ""
+    disk_path: str | None = None
+    access_status: str = "in_memory"
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactActionResult:
+    """Result of an authorized artifact open/reveal operation."""
+
+    allowed: bool
+    status: str
+    reason: str = ""
+    canonical_path: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GlobalSearchRequest:
+    """Typed request for Global Search across supported backend sources."""
+
+    query: str
+    source_types: tuple[str, ...] = ()
+    limit: int = 50
+
+
+@dataclass(frozen=True, slots=True)
+class GlobalSearchResultDTO:
+    """Immutable presentation of one search match from an authoritative source."""
+
+    result_id: str
+    source_type: str
+    title: str
+    excerpt: str
+    timestamp_iso: str = ""
+    resource_id: str = ""
+    subtitle: str = ""
+    access_status: str = "ready"
+
+
+@dataclass(frozen=True, slots=True)
+class GlobalSearchResponseDTO:
+    """Aggregated Global Search response with per-source error/unavailability reporting."""
+
+    query: str
+    results: list[GlobalSearchResultDTO]
+    source_errors: dict[str, str]
+    unavailable_sources: dict[str, str]
+    total_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +386,8 @@ class WorkspaceAdapter(Protocol):
 
     def get_approved_roots(self) -> list[ApprovedRootPresentationDTO]: ...
 
+    def validate_workspace_path(self, path: str) -> WorkspaceValidationResult: ...
+
 
 class ActivityAdapter(Protocol):
     """Frontend port for execution history and step timelines."""
@@ -342,6 +410,8 @@ class ArtifactAdapter(Protocol):
 
     def get_artifact_preview(self, artifact_id: str) -> ArtifactPreviewDTO | None: ...
 
+    def authorize_artifact_path(self, artifact_id: str) -> ArtifactActionResult: ...
+
 
 class AutomationAdapter(Protocol):
     """Frontend port for saved recipes, suggestions, and schedules."""
@@ -351,3 +421,15 @@ class AutomationAdapter(Protocol):
     def list_recipes(self) -> list[AutomationRecipeDTO]: ...
 
     def unavailable_reason(self) -> str | None: ...
+
+
+class SearchAdapter(Protocol):
+    """Frontend port for Global Search across supported backend sources."""
+
+    mode: AdapterMode
+
+    def supported_sources(self) -> tuple[str, ...]: ...
+
+    def unavailable_sources(self) -> dict[str, str]: ...
+
+    def search(self, request: GlobalSearchRequest) -> GlobalSearchResponseDTO: ...

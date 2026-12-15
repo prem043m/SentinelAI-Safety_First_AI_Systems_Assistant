@@ -16,9 +16,11 @@ from app.core.timing import record_metadata, record_timing
 from app.llm.providers import (
     LLMProviderAdapter,
     LLMProviderError,
+    ModelCapabilityCategory,
     ModelMetadata,
     ProviderErrorCategory,
     ProviderInfo,
+    classify_model_capability,
 )
 
 logger = RequestLogger("SentinelAI.OllamaAdapter")
@@ -113,18 +115,41 @@ class OllamaProviderAdapter(LLMProviderAdapter):
                 continue
             details = entry.get("details") if isinstance(entry.get("details"), dict) else {}
             family = str(details.get("family") or "").strip() or None
+            show_caps = self._fetch_show_capabilities(name)
+            cat, text_ok = classify_model_capability(name, family=family, capabilities=show_caps)
             models.append(
                 ModelMetadata(
                     model_id=name,
                     display_name=name,
                     provider_id="ollama",
                     family=family,
-                    supported_features=("generate", "stream"),
-                    supports_streaming=True,
+                    supported_features=("generate", "stream") if text_ok else (cat.value,),
+                    supports_streaming=text_ok,
                     available=True,
+                    capability_category=cat,
+                    supports_text_generation=text_ok,
                 )
             )
         return models
+
+    def _fetch_show_capabilities(self, model_name: str) -> tuple[str, ...]:
+        """Query Ollama /api/show for authoritative model capabilities when available."""
+        try:
+            res = requests.post(
+                f"{self._base_url}/api/show",
+                json={"name": model_name},
+                timeout=2,
+            )
+            if getattr(res, "status_code", 200) >= 400:
+                return ()
+            data = res.json()
+            if isinstance(data, dict):
+                caps = data.get("capabilities")
+                if isinstance(caps, (list, tuple)):
+                    return tuple(str(c) for c in caps if c)
+        except Exception:
+            return ()
+        return ()
 
     def validate_connection(self) -> dict[str, Any]:
         status: dict[str, Any] = {
@@ -143,6 +168,7 @@ class OllamaProviderAdapter(LLMProviderAdapter):
         status["connected"] = True
         names = [m.model_id for m in models]
         status["models"] = names
+        status["model_metadata"] = {m.model_id: m for m in models}
         base = self._model.split(":")[0]
         status["model_installed"] = self._model in names or any(base in n for n in names)
         return status
@@ -162,6 +188,7 @@ class OllamaProviderAdapter(LLMProviderAdapter):
         )
 
     def generate(self, prompt: str) -> str:
+        self.ensure_text_generation_capable(self._model)
         url = f"{self._base_url}/api/generate"
         payload = {"model": self._model, "prompt": prompt, "stream": False}
         start_post = time.perf_counter()
