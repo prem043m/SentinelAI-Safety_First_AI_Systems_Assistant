@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from app.core.history import ExecutionRecord
 from app.gui.adapters import AdapterBundle, AdapterMode, create_adapter_bundle
+from app.gui.adapters.ports import GlobalSearchResultDTO
 from app.gui.branding import load_app_icon
 from app.gui.components import EmptyStateWidget, SentinelCard
 from app.gui.controllers.gui_controller import GuiController
@@ -39,6 +40,7 @@ from app.gui.widgets.activity_view import ActivityView
 from app.gui.widgets.artifact_view import ArtifactView
 from app.gui.widgets.chat_area import ChatArea
 from app.gui.widgets.composer import Composer
+from app.gui.widgets.global_search_dialog import GlobalSearchDialog
 from app.gui.widgets.settings_view import SettingsView
 
 logger = logging.getLogger("SentinelAI.ShellMainWindow")
@@ -142,12 +144,16 @@ class ShellMainWindow(QMainWindow):
         self._view_indices: dict[ViewMode, int] = {}
 
         # 0. Home
-        self.home_view = HomeView(self.adapters, parent=self)
+        self.home_view = HomeView(self.adapters, controller=self.controller, parent=self)
         self.home_view.navigate_requested.connect(self.switch_view)
+        self.home_view.new_chat_requested.connect(self._handle_new_session)
+        self.home_view.open_session_requested.connect(self._handle_switch_session)
+        self.home_view.open_execution_requested.connect(self._open_activity_execution)
+        self.home_view.refresh_requested.connect(self.controller.warm_up)
         self._register_view(ViewMode.HOME, self.home_view)
 
         # 1. Workspace
-        self.workspace_view = WorkspaceView(self.adapters.workspace, parent=self)
+        self.workspace_view = WorkspaceView(self.adapters.workspace, controller=self.controller, parent=self)
         self.workspace_view.configure_roots_requested.connect(lambda: self.switch_view(ViewMode.SETTINGS))
         self._register_view(ViewMode.WORKSPACE, self.workspace_view)
 
@@ -174,17 +180,18 @@ class ShellMainWindow(QMainWindow):
         self._register_view(ViewMode.AUTOMATIONS, self.automations_view)
 
         # 5. Activity
-        self.activity_view = ActivityView(self)
+        self.activity_view = ActivityView(self, controller=self.controller)
         self._register_view(ViewMode.ACTIVITY, self.activity_view)
 
         # 6. Artifacts
-        self.artifact_view = ArtifactView(self)
+        self.artifact_view = ArtifactView(self, adapter=self.adapters.artifacts, controller=self.controller)
         self._register_view(ViewMode.ARTIFACTS, self.artifact_view)
 
         # 7. Settings (opened from Top Bar)
-        self.settings_view = SettingsView(controller=self.controller, parent=self)
+        self.settings_view = SettingsView(controller=self.controller, parent=self, settings=self._settings)
         self.chat_area.set_details_mode(self.settings_view.details_mode_combo.currentText())
         self.settings_view.details_mode_changed.connect(self.chat_area.set_details_mode)
+        self.settings_view.appearance_changed.connect(self._apply_appearance_preferences)
         self._register_view(ViewMode.SETTINGS, self.settings_view)
 
         self.splitter.addWidget(self.view_stack)
@@ -203,7 +210,23 @@ class ShellMainWindow(QMainWindow):
         root_layout.addWidget(self.status_bar)
 
         self.setCentralWidget(root_widget)
-        self.switch_view(ViewMode.CHAT)
+        landing_map = {
+            "Chat": ViewMode.CHAT,
+            "Home": ViewMode.HOME,
+            "Workspace": ViewMode.WORKSPACE,
+            "Activity": ViewMode.ACTIVITY,
+        }
+        landing_name = str(self._settings.value("app/default_landing_page", "Chat"))
+        self.switch_view(landing_map.get(landing_name, ViewMode.CHAT))
+        self._apply_appearance_preferences(
+            str(self._settings.value("appearance/accent_color", ColorTokens.ACCENT_PRIMARY)),
+            str(self._settings.value("appearance/density", "Standard")),
+        )
+
+    def _apply_appearance_preferences(self, _accent: str, density: str) -> None:
+        spacing = 10 if density == "Compact" else 16
+        if hasattr(self.chat_area, "_layout"):
+            self.chat_area._layout.setSpacing(spacing)
 
     def _register_view(self, mode: ViewMode, widget: QWidget) -> None:
         idx = self.view_stack.addWidget(widget)
@@ -243,6 +266,7 @@ class ShellMainWindow(QMainWindow):
         self.top_bar.settings_requested.connect(lambda: self.switch_view(ViewMode.SETTINGS))
         self.top_bar.inspector_toggle_requested.connect(self.toggle_inspector)
         self.top_bar.workspace_selected.connect(self._handle_workspace_selected)
+        self.top_bar.search_submitted.connect(self._open_global_search)
 
         self.sidebar.view_changed.connect(self.switch_view)
         self.sidebar.clear_session_requested.connect(self._handle_clear_session)
@@ -265,6 +289,7 @@ class ShellMainWindow(QMainWindow):
         self.chat_area.quiz_restart_requested.connect(lambda: self._use_command_in_chat("/quiz"))
 
         self.controller.state_changed.connect(self.composer.update_state)
+        self.controller.state_changed.connect(self.home_view.update_execution_state)
         self.controller.token_received.connect(self.chat_area.append_stream_token)
         self.controller.response_completed.connect(self._on_response_completed)
         self.controller.quiz_started.connect(self.chat_area.show_quiz_card)
@@ -273,6 +298,7 @@ class ShellMainWindow(QMainWindow):
         self.controller.status_updated.connect(self._on_status_updated)
         self.controller.error_occurred.connect(self.chat_area.show_error)
         self.controller.sandbox_updated.connect(self._refresh_workspaces)
+        self.controller.workspace_changed.connect(self._on_workspace_changed)
         self.controller.sessions_updated.connect(self._refresh_sidebar_sessions)
         self.controller.session_changed.connect(lambda _sid: self._refresh_sidebar_sessions())
 
@@ -289,6 +315,7 @@ class ShellMainWindow(QMainWindow):
             self.controller.list_sessions(),
             active_session_id=self.controller.active_session_id,
         )
+        self.home_view.refresh_conversations()
 
     def _handle_new_session(self) -> None:
         self.controller.create_new_session()
@@ -310,18 +337,17 @@ class ShellMainWindow(QMainWindow):
         self.workspace_view.refresh()
         self.home_view.refresh()
 
+    def _on_workspace_changed(self, _path: str) -> None:
+        self.top_bar.set_workspaces(self.adapters.workspace.list_workspaces())
+        self.home_view.refresh()
+
     def _handle_workspace_selected(self, workspace_id: str) -> None:
         if not workspace_id:
+            self.controller.clear_active_workspace()
             return
         for ws in self.adapters.workspace.list_workspaces():
             if ws.workspace_id == workspace_id and ws.root_path:
-                assistant = getattr(self.controller, "controller", None)
-                executor = getattr(assistant, "executor", None)
-                registry = getattr(executor, "registry", None) or getattr(executor, "_registry", None)
-                if registry is not None and hasattr(registry, "get"):
-                    fs_tool = registry.get("filesystem")
-                    if fs_tool is not None and hasattr(fs_tool, "set_workspace"):
-                        fs_tool.set_workspace(ws.root_path)
+                self.controller.set_active_workspace(ws.root_path)
                 break
 
     def _on_status_updated(self, status: dict[str, Any]) -> None:
@@ -329,9 +355,60 @@ class ShellMainWindow(QMainWindow):
         self.status_bar.update_status(status)
         self.home_view.update_status(status)
 
+    def _open_activity_execution(self, execution_id: str) -> None:
+        self.switch_view(ViewMode.ACTIVITY)
+        self.activity_view.focus_execution(execution_id)
+
+    def _open_global_search(self, query: str = "") -> None:
+        if self.adapters.search is None:
+            return
+        if getattr(self, "global_search_dialog", None) is None:
+            self.global_search_dialog = GlobalSearchDialog(self.adapters.search, parent=self)
+            self.global_search_dialog.result_activated.connect(self._handle_search_result_activated)
+        self.global_search_dialog.open_with_query(query)
+
+    def _handle_search_result_activated(self, dto: GlobalSearchResultDTO) -> None:
+        dlg = getattr(self, "global_search_dialog", None)
+        if dto.source_type == "conversations":
+            sess = self.controller.chat_store.get_session(dto.resource_id)
+            if sess is None:
+                if dlg is not None:
+                    dlg.show_navigation_error("Conversation no longer exists.")
+                return
+            self._handle_switch_session(dto.resource_id)
+            if dlg is not None:
+                dlg.hide()
+        elif dto.source_type == "activity":
+            records = {getattr(r, "request_id", ""): r for r in self.controller.get_history_records()}
+            if dto.resource_id not in records:
+                if dlg is not None:
+                    dlg.show_navigation_error("Execution record is no longer available in session history.")
+                return
+            self._open_activity_execution(dto.resource_id)
+            if dlg is not None:
+                dlg.hide()
+        elif dto.source_type == "artifacts":
+            self.switch_view(ViewMode.ARTIFACTS)
+            if not self.artifact_view.select_artifact_by_id(dto.resource_id):
+                if dlg is not None:
+                    dlg.show_navigation_error("Artifact is no longer available in session store.")
+                return
+            if dlg is not None:
+                dlg.hide()
+        elif dto.source_type == "capabilities":
+            self.switch_view(ViewMode.CAPABILITIES)
+            if hasattr(self.capabilities_view, "viewmodel"):
+                self.capabilities_view.viewmodel.select_capability(dto.resource_id)
+            if dlg is not None:
+                dlg.hide()
+
     def _on_lifecycle_updated(self, record: object) -> None:
         self.chat_area.show_lifecycle_card(record)
         self.workspace_view.update_execution_context(record)
+        self.home_view.update_lifecycle(record)
+        self.home_view.refresh()
+        if self.shell_vm.active_view == ViewMode.ACTIVITY:
+            self.activity_view.refresh_from_controller()
 
     def _on_splitter_moved(self, _pos: int, _index: int) -> None:
         sizes = self.splitter.sizes()
@@ -360,9 +437,9 @@ class ShellMainWindow(QMainWindow):
         elif mode == ViewMode.CAPABILITIES:
             self.capabilities_view.refresh()
         elif mode == ViewMode.ARTIFACTS:
-            self.artifact_view.load_artifacts(self.controller.get_artifacts())
+            self.artifact_view.refresh()
         elif mode == ViewMode.ACTIVITY:
-            self.activity_view.load_activity(self.controller.get_history_records())
+            self.activity_view.refresh_from_controller()
         elif mode == ViewMode.SETTINGS and hasattr(self.settings_view, "refresh_sandbox"):
             self.settings_view.refresh_sandbox()
 
@@ -413,6 +490,8 @@ class ShellMainWindow(QMainWindow):
 
     def _on_response_completed(self, text: str, record: ExecutionRecord | None) -> None:
         self.chat_area.finish_assistant_message(text, record)
+        self.home_view.refresh()
+        self.artifact_view.refresh()
 
     def _on_confirmation_requested(self, intent: str, risk: str, message: str) -> None:
         self.chat_area.discard_active_assistant_card()

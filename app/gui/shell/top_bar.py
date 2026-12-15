@@ -140,8 +140,16 @@ class ShellTopBar(QWidget):
         if not workspaces:
             self.workspace_combo.addItem("No approved folders", "")
         else:
-            for ws in workspaces:
-                self.workspace_combo.addItem(ws.name, ws.workspace_id)
+            active_idx = next((i for i, ws in enumerate(workspaces) if ws.is_active), -1)
+            if active_idx < 0:
+                self.workspace_combo.addItem("Select workspace...", "")
+                for ws in workspaces:
+                    self.workspace_combo.addItem(ws.name, ws.workspace_id)
+                self.workspace_combo.setCurrentIndex(0)
+            else:
+                for ws in workspaces:
+                    self.workspace_combo.addItem(ws.name, ws.workspace_id)
+                self.workspace_combo.setCurrentIndex(active_idx)
         self.workspace_combo.blockSignals(False)
 
     def focus_search(self) -> None:

@@ -13,6 +13,7 @@ from app.gui.adapters.ports import (
     AutomationAdapter,
     CapabilityAdapter,
     ExecutionAdapter,
+    SearchAdapter,
     WorkspaceAdapter,
 )
 from app.registry.store import ManifestRegistry
@@ -33,6 +34,7 @@ class AdapterBundle:
     activity: ActivityAdapter
     artifacts: ArtifactAdapter
     automations: AutomationAdapter
+    search: SearchAdapter | None = None
 
     @property
     def is_demo_mode(self) -> bool:
@@ -62,6 +64,7 @@ def create_adapter_bundle(
             MockAutomationAdapter,
             MockCapabilityAdapter,
             MockExecutionAdapter,
+            MockSearchAdapter,
             MockWorkspaceAdapter,
         )
 
@@ -74,6 +77,7 @@ def create_adapter_bundle(
             activity=MockActivityAdapter(),
             artifacts=MockArtifactAdapter(),
             automations=MockAutomationAdapter(),
+            search=MockSearchAdapter(),
         )
 
     if mode == AdapterMode.LIVE:
@@ -83,21 +87,24 @@ def create_adapter_bundle(
             LiveArtifactAdapter,
             LiveCapabilityAdapter,
             LiveExecutionAdapter,
+            LiveSearchAdapter,
             LiveWorkspaceAdapter,
         )
         from app.gui.adapters.unavailable import UnavailableAutomationAdapter
         from app.gui.controllers.gui_controller import GuiController as _GuiController
 
         ctrl = gui_controller if gui_controller is not None else _GuiController()
+        caps_adapter = LiveCapabilityAdapter(registry=manifest_registry)
         return AdapterBundle(
             mode=AdapterMode.LIVE,
-            capabilities=LiveCapabilityAdapter(registry=manifest_registry),
+            capabilities=caps_adapter,
             execution=LiveExecutionAdapter(ctrl),
             approval=LiveApprovalAdapter(ctrl),
-            workspace=LiveWorkspaceAdapter(ctrl.controller.authority),
+            workspace=LiveWorkspaceAdapter(ctrl.controller.authority, gui_controller=ctrl),
             activity=LiveActivityAdapter(ctrl),
             artifacts=LiveArtifactAdapter(ctrl),
             automations=UnavailableAutomationAdapter(),
+            search=LiveSearchAdapter(ctrl, capability_adapter=caps_adapter),
         )
 
     raise ValueError(f"Unsupported bundle mode: {mode!r}. Choose MOCK or LIVE.")

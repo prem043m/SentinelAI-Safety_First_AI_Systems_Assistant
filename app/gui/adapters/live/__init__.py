@@ -8,6 +8,7 @@ from app.gui.adapters.live.adapters import (
     LiveArtifactAdapter,
     LiveCapabilityAdapter,
     LiveExecutionAdapter,
+    LiveSearchAdapter,
     LiveWorkspaceAdapter,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "LiveArtifactAdapter",
     "LiveCapabilityAdapter",
     "LiveExecutionAdapter",
+    "LiveSearchAdapter",
     "LiveWorkspaceAdapter",
 ]

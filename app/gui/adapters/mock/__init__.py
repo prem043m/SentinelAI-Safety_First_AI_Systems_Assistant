@@ -9,6 +9,7 @@ from app.gui.adapters.mock.adapters import (
     MockAutomationAdapter,
     MockCapabilityAdapter,
     MockExecutionAdapter,
+    MockSearchAdapter,
     MockWorkspaceAdapter,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     "MockAutomationAdapter",
     "MockCapabilityAdapter",
     "MockExecutionAdapter",
+    "MockSearchAdapter",
     "MockWorkspaceAdapter",
 ]

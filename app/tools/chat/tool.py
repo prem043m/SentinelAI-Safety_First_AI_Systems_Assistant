@@ -14,6 +14,7 @@ import requests
 from app.config.settings import get_context_budget
 from app.context.manager import ContextManager
 from app.llm.service import LLMService
+from app.llm.providers import LLMProviderError
 from app.models.plan import Plan
 from app.tools.base import Tool
 from app.core.logger import RequestLogger
@@ -231,6 +232,8 @@ class ChatTool(Tool):
                     logger.warning("Failed to save debug prompt file: %s", e)
 
             logger.info("Sending chat prompt to LLM...")
+            if hasattr(self._llm, "ensure_text_generation_capable"):
+                self._llm.ensure_text_generation_capable()
             was_cancelled = False
             with timer_scope("LLMRequest"):
                 if self._streaming_callback is not None:
@@ -257,6 +260,13 @@ class ChatTool(Tool):
 
             record_metadata("response_length", len(response))
 
+        except LLMProviderError as exc:
+            logger.error("Chat generation rejected by provider capability check: %s", exc)
+            return ExecutionResult(
+                success=False,
+                message=str(exc),
+                data={"error": str(exc), "category": exc.category.value},
+            )
         except (
             requests.exceptions.RequestException,
             KeyError,

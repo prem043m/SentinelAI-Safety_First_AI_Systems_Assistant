@@ -15,9 +15,11 @@ from app.core.timing import record_metadata
 from app.llm.providers import (
     LLMProviderAdapter,
     LLMProviderError,
+    ModelCapabilityCategory,
     ModelMetadata,
     ProviderErrorCategory,
     ProviderInfo,
+    classify_model_capability,
 )
 
 logger = RequestLogger("SentinelAI.GeminiAdapter")
@@ -180,6 +182,11 @@ class GeminiProviderAdapter(LLMProviderAdapter):
                 continue
             display = str(entry.get("displayName") or model_id).strip()
             ctx_limit = entry.get("inputTokenLimit")
+            cat, text_ok = classify_model_capability(
+                model_id,
+                family="gemini",
+                supported_features=methods,
+            )
             models.append(
                 ModelMetadata(
                     model_id=model_id,
@@ -188,8 +195,10 @@ class GeminiProviderAdapter(LLMProviderAdapter):
                     family="gemini",
                     context_window=int(ctx_limit) if isinstance(ctx_limit, int) else None,
                     supported_features=methods,
-                    supports_streaming=True,
+                    supports_streaming=text_ok,
                     available=True,
+                    capability_category=cat,
+                    supports_text_generation=text_ok,
                 )
             )
         return models
@@ -214,6 +223,7 @@ class GeminiProviderAdapter(LLMProviderAdapter):
 
         status["connected"] = True
         status["models"] = [m.model_id for m in models]
+        status["model_metadata"] = {m.model_id: m for m in models}
         status["model_installed"] = (self._model in status["models"]) if self._model else bool(models)
         return status
 
@@ -233,6 +243,7 @@ class GeminiProviderAdapter(LLMProviderAdapter):
                 "No Gemini model selected. Choose a model in Settings.",
                 provider_id="gemini",
             )
+        self.ensure_text_generation_capable(self._model)
         headers = self._headers()
         url = f"{self._base_url}/models/{self._model}:generateContent"
         body = {"contents": [{"parts": [{"text": prompt}]}]}
@@ -275,6 +286,7 @@ class GeminiProviderAdapter(LLMProviderAdapter):
                 "No Gemini model selected. Choose a model in Settings.",
                 provider_id="gemini",
             )
+        self.ensure_text_generation_capable(self._model)
         headers = self._headers()
         url = f"{self._base_url}/models/{self._model}:streamGenerateContent?alt=sse"
         body = {"contents": [{"parts": [{"text": prompt}]}]}

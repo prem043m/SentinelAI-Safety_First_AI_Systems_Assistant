@@ -92,6 +92,8 @@ class LLMPlanner(PlannerStrategy):
         )
 
         logger.info("Sending planning prompt to LLM...")
+        if hasattr(self._llm, "ensure_text_generation_capable"):
+            self._llm.ensure_text_generation_capable()
         with timer_scope("LLMRequest"):
             raw_response = self._llm.generate(prompt)
 

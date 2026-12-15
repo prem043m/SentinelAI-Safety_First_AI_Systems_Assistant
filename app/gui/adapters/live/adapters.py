@@ -9,11 +9,14 @@ Non-negotiable invariants:
 from __future__ import annotations
 
 import hmac
+import os
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.archon.authority import ArchonAuthority
+from app.config.env import redact_secrets
 from app.core.history import ExecutionOutcome, ExecutionRecord, describe_record
 from app.gui.adapters.ports import (
     AdapterMode,
@@ -21,6 +24,7 @@ from app.gui.adapters.ports import (
     ApprovalPresentationDTO,
     ApprovalStatus,
     ApprovedRootPresentationDTO,
+    ArtifactActionResult,
     ArtifactPresentationDTO,
     ArtifactPreviewDTO,
     CancelResult,
@@ -30,6 +34,9 @@ from app.gui.adapters.ports import (
     ExecutionEventListener,
     ExecutionPresentationDTO,
     FileNodePresentationDTO,
+    GlobalSearchRequest,
+    GlobalSearchResponseDTO,
+    GlobalSearchResultDTO,
     OutcomeCategory,
     ReadinessState,
     SubmissionResult,
@@ -37,6 +44,7 @@ from app.gui.adapters.ports import (
     TimelineStepDTO,
     UIErrorDTO,
     WorkspacePresentationDTO,
+    WorkspaceValidationResult,
 )
 from app.gui.state import AppState, ExecutionState
 from app.policy.rules import get_default_registry
@@ -494,8 +502,13 @@ class LiveWorkspaceAdapter:
 
     mode: AdapterMode = AdapterMode.LIVE
 
-    def __init__(self, authority: ArchonAuthority) -> None:
+    def __init__(
+        self,
+        authority: ArchonAuthority,
+        gui_controller: GuiController | None = None,
+    ) -> None:
         self._authority = authority
+        self._gui = gui_controller
 
     def get_approved_roots(self) -> list[ApprovedRootPresentationDTO]:
         return [
@@ -510,7 +523,14 @@ class LiveWorkspaceAdapter:
 
     def list_workspaces(self) -> list[WorkspacePresentationDTO]:
         roots = self.get_approved_roots()
+        active_path = ""
+        if self._gui is not None and hasattr(self._gui, "get_active_workspace_state"):
+            st = self._gui.get_active_workspace_state()
+            if st.get("valid") and st.get("path"):
+                active_path = str(st["path"]).rstrip("\\/").lower()
+
         workspaces: list[WorkspacePresentationDTO] = []
+        matched_exact = False
         for idx, root in enumerate(roots):
             perms = ["Read"]
             if root.writable:
@@ -518,16 +538,97 @@ class LiveWorkspaceAdapter:
             if root.deletable:
                 perms.append("Delete")
             name = Path(root.path).name or root.path
+            norm_root = root.path.rstrip("\\/").lower()
+            is_active = bool(active_path and norm_root == active_path)
+            if is_active:
+                matched_exact = True
             workspaces.append(
                 WorkspacePresentationDTO(
                     workspace_id=f"root-{idx}",
                     name=name,
                     root_path=root.path,
                     access_summary=" / ".join(perms),
-                    is_active=(idx == 0),
+                    is_active=is_active,
                 )
             )
+
+        if active_path and not matched_exact:
+            raw_active = str(self._gui.get_active_workspace_state().get("path") or "")
+            active_name = Path(raw_active).name or raw_active
+            workspaces.insert(
+                0,
+                WorkspacePresentationDTO(
+                    workspace_id=f"active:{raw_active}",
+                    name=f"{active_name} (Active)",
+                    root_path=raw_active,
+                    access_summary="Active Folder",
+                    is_active=True,
+                ),
+            )
         return workspaces
+
+    def validate_workspace_path(self, path: str) -> WorkspaceValidationResult:
+        """Validate a candidate workspace path through ArchonAuthority without modifying roots."""
+        clean = (path or "").strip()
+        if not clean:
+            return WorkspaceValidationResult(
+                valid=False,
+                path="",
+                status="no_workspace",
+                reason="No workspace path provided.",
+            )
+        auth = self._authority.check_authorization(clean, FileOperation.READ)
+        if not auth.allowed or auth.canonical_path is None:
+            return WorkspaceValidationResult(
+                valid=False,
+                path=clean,
+                status="access_denied",
+                reason=auth.reason,
+            )
+        target = auth.canonical_path
+        root_str = str(auth.root.path) if auth.root else None
+        if not target.exists():
+            return WorkspaceValidationResult(
+                valid=False,
+                path=str(target),
+                root_path=root_str,
+                status="not_found",
+                reason=f"Directory not found: '{target}'.",
+            )
+        if not target.is_dir():
+            return WorkspaceValidationResult(
+                valid=False,
+                path=str(target),
+                root_path=root_str,
+                status="unavailable",
+                reason=f"Path is not a directory: '{target}'.",
+            )
+        try:
+            with os.scandir(target):
+                pass
+        except PermissionError as exc:
+            return WorkspaceValidationResult(
+                valid=False,
+                path=str(target),
+                root_path=root_str,
+                status="access_denied",
+                reason=f"Access denied: {exc}",
+            )
+        except OSError as exc:
+            return WorkspaceValidationResult(
+                valid=False,
+                path=str(target),
+                root_path=root_str,
+                status="unavailable",
+                reason=f"Directory unavailable: {exc}",
+            )
+        return WorkspaceValidationResult(
+            valid=True,
+            path=str(target),
+            root_path=root_str,
+            status="ready",
+            reason="Workspace is ready.",
+        )
 
     def list_directory(self, path: str) -> list[FileNodePresentationDTO]:
         auth = self._authority.check_authorization(path, FileOperation.READ)
@@ -535,8 +636,10 @@ class LiveWorkspaceAdapter:
             raise PermissionError(auth.reason)
 
         target = auth.canonical_path
+        if not target.exists():
+            raise FileNotFoundError(f"Directory not found: '{target}'.")
         if not target.is_dir():
-            return []
+            raise NotADirectoryError(f"Path is not a directory: '{target}'.")
 
         scope = "Read-Write" if (auth.root and auth.root.writable) else "Read-only"
         nodes: list[FileNodePresentationDTO] = []
@@ -548,7 +651,9 @@ class LiveWorkspaceAdapter:
         for entry in entries[:_MAX_DIRECTORY_ENTRIES]:
             try:
                 is_dir = entry.is_dir()
-                size = None if is_dir else entry.stat().st_size
+                st = entry.stat()
+                size = None if is_dir else st.st_size
+                mtime = st.st_mtime
             except OSError:
                 continue
             nodes.append(
@@ -558,6 +663,7 @@ class LiveWorkspaceAdapter:
                     is_dir=is_dir,
                     size_bytes=size,
                     access_scope=scope,
+                    modified_ts=mtime,
                 )
             )
         return nodes
@@ -628,24 +734,113 @@ class LiveActivityAdapter:
 
 
 class LiveArtifactAdapter:
-    """Projects session artifacts from the authoritative ArtifactStore."""
+    """Projects session artifacts from the authoritative ArtifactStore with Archon validation."""
 
     mode: AdapterMode = AdapterMode.LIVE
 
     def __init__(self, gui_controller: GuiController) -> None:
         self._gui = gui_controller
 
+    def _history_by_request(self) -> dict[str, Any]:
+        mapping: dict[str, Any] = {}
+        try:
+            ctrl = getattr(self._gui, "controller", None)
+            history = getattr(ctrl, "history", None)
+            if history is not None and hasattr(history, "list_records"):
+                for rec in history.list_records():
+                    rid = getattr(rec, "request_id", "")
+                    if rid:
+                        mapping[rid] = rec
+        except Exception:
+            pass
+        return mapping
+
+    def _validate_disk_path(self, raw_path: Any) -> tuple[str | None, str, bool, str, str]:
+        if not raw_path or not isinstance(raw_path, str):
+            return None, "Session Store (In-Memory)", False, "in_memory", ""
+        authority = getattr(getattr(self._gui, "controller", None), "authority", None)
+        if authority is None:
+            return None, "Authorization service unavailable", False, "unavailable", "Archon authority is unavailable."
+        auth = authority.check_authorization(raw_path, FileOperation.READ)
+        if not auth.allowed or auth.canonical_path is None:
+            return (
+                None,
+                "Unauthorized path (blocked by Archon)",
+                False,
+                "access_denied",
+                "Access denied: artifact path is outside approved Archon roots.",
+            )
+        target = auth.canonical_path
+        if not target.exists():
+            return (
+                str(target),
+                f"Missing on disk ({target.name})",
+                False,
+                "missing",
+                f"Artifact file no longer exists on disk: '{target.name}'.",
+            )
+        return str(target), str(target), True, "ready", ""
+
+    @staticmethod
+    def _format_timestamp(ts: float | None) -> str:
+        if ts is None:
+            return ""
+        try:
+            return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
+        except (OSError, OverflowError, ValueError, TypeError):
+            return ""
+
+    @staticmethod
+    def _mime_hint_for(art_type: str, name: str) -> str:
+        t = art_type.lower()
+        if t == "json" or name.lower().endswith(".json"):
+            return "application/json"
+        if t == "code" or name.lower().endswith((".py", ".js", ".ts")):
+            return "text/x-code"
+        if t == "image":
+            return "image/*"
+        return "text/plain"
+
     def list_artifacts(self) -> list[ArtifactPresentationDTO]:
+        history_map = self._history_by_request()
         results: list[ArtifactPresentationDTO] = []
         for art in self._gui.get_artifacts():
+            meta = getattr(art, "metadata", {}) or {}
+            raw_path = meta.get("path") or meta.get("file_path") or meta.get("target_path")
+            disk_path, loc_label, disk_ok, access_status, access_reason = self._validate_disk_path(raw_path)
+
+            rec = history_map.get(getattr(art, "request_id", ""))
+            exec_id = getattr(rec, "request_id", None) if rec is not None else (art.request_id or None)
+            orig_task = ""
+            if rec is not None:
+                orig_task = (
+                    getattr(rec, "raw_message", "")
+                    or getattr(rec, "user_input", "")
+                    or getattr(getattr(rec, "plan", None), "intent", "")
+                    or getattr(rec, "intent", "")
+                    or ""
+                )
+            elif meta.get("tool"):
+                orig_task = f"Tool: {meta.get('tool')}"
+
+            content_str = art.content or ""
+            is_denied = access_status == "access_denied"
             results.append(
                 ArtifactPresentationDTO(
                     artifact_id=art.id,
                     name=art.name,
                     artifact_type=art.type.value,
-                    size_bytes=len(art.content.encode("utf-8")),
-                    created_at_iso=art.created_at.isoformat() if hasattr(art.created_at, "isoformat") else "",
-                    summary=art.content[:120].replace("\n", " "),
+                    size_bytes=0 if is_denied else len(content_str.encode("utf-8")),
+                    created_at_iso=self._format_timestamp(getattr(art, "timestamp", None)),
+                    summary="" if is_denied else content_str[:120].replace("\n", " "),
+                    originating_execution_id=exec_id,
+                    disk_path=disk_path,
+                    request_id=getattr(art, "request_id", ""),
+                    originating_task=orig_task,
+                    location_label=loc_label,
+                    disk_accessible=disk_ok,
+                    access_status=access_status,
+                    access_reason=access_reason,
                 )
             )
         return results
@@ -653,11 +848,330 @@ class LiveArtifactAdapter:
     def get_artifact_preview(self, artifact_id: str) -> ArtifactPreviewDTO | None:
         for art in self._gui.get_artifacts():
             if art.id == artifact_id:
-                truncated = len(art.content) > _MAX_PREVIEW_CHARS
+                meta = getattr(art, "metadata", {}) or {}
+                raw_path = meta.get("path") or meta.get("file_path") or meta.get("target_path")
+                disk_path, _loc, _ok, access_status, access_reason = self._validate_disk_path(raw_path)
+                art_type = art.type.value
+                mime = self._mime_hint_for(art_type, art.name)
+
+                if art_type == "image" and not (art.content or "").strip():
+                    return ArtifactPreviewDTO(
+                        artifact_id=art.id,
+                        name=art.name,
+                        content_preview="",
+                        truncated=False,
+                        mime_hint=mime,
+                        preview_available=False,
+                        unavailable_reason="Binary image preview is not supported in this view.",
+                        disk_path=disk_path,
+                        access_status=access_status,
+                    )
+
+                if access_status == "access_denied":
+                    return ArtifactPreviewDTO(
+                        artifact_id=art.id,
+                        name=art.name,
+                        content_preview="",
+                        truncated=False,
+                        mime_hint=mime,
+                        preview_available=False,
+                        unavailable_reason=access_reason or "Access denied: artifact path is outside approved Archon roots.",
+                        disk_path=None,
+                        access_status="access_denied",
+                    )
+
+                content_str = art.content or ""
+                truncated = len(content_str) > _MAX_PREVIEW_CHARS
                 return ArtifactPreviewDTO(
                     artifact_id=art.id,
                     name=art.name,
-                    content_preview=art.content[:_MAX_PREVIEW_CHARS],
+                    content_preview=content_str[:_MAX_PREVIEW_CHARS],
                     truncated=truncated,
+                    mime_hint=mime,
+                    preview_available=True,
+                    disk_path=disk_path,
+                    access_status=access_status,
                 )
         return None
+
+    def authorize_artifact_path(self, artifact_id: str) -> ArtifactActionResult:
+        for art in self._gui.get_artifacts():
+            if art.id == artifact_id:
+                meta = getattr(art, "metadata", {}) or {}
+                raw_path = meta.get("path") or meta.get("file_path") or meta.get("target_path")
+                if not raw_path or not isinstance(raw_path, str):
+                    return ArtifactActionResult(
+                        allowed=False,
+                        status="unavailable",
+                        reason="In-memory session artifact has no file on disk.",
+                    )
+                disk_path, _loc, disk_ok, access_status, access_reason = self._validate_disk_path(raw_path)
+                if not disk_ok or disk_path is None:
+                    return ArtifactActionResult(
+                        allowed=False,
+                        status=access_status,
+                        reason=access_reason or "Artifact path is not authorized.",
+                    )
+                return ArtifactActionResult(
+                    allowed=True,
+                    status="ready",
+                    reason="Authorized by Archon.",
+                    canonical_path=disk_path,
+                )
+        return ArtifactActionResult(
+            allowed=False,
+            status="not_found",
+            reason="Artifact not found in session store.",
+        )
+
+
+def _make_excerpt(text: str, query_lower: str, max_len: int = 140) -> str:
+    clean = redact_secrets((text or "").replace("\n", " ").strip())
+    if len(clean) <= max_len:
+        return clean
+    idx = clean.lower().find(query_lower)
+    if idx < 0:
+        return clean[: max_len - 3] + "..."
+    start = max(0, idx - 40)
+    end = min(len(clean), start + max_len - 6)
+    prefix = "..." if start > 0 else ""
+    suffix = "..." if end < len(clean) else ""
+    return f"{prefix}{clean[start:end]}{suffix}"
+
+
+class LiveSearchAdapter:
+    """Global Search adapter querying real ChatStore, ExecutionHistory, ArtifactStore, and Capabilities."""
+
+    mode: AdapterMode = AdapterMode.LIVE
+
+    _SUPPORTED_SOURCES: tuple[str, ...] = (
+        "conversations",
+        "activity",
+        "artifacts",
+        "capabilities",
+    )
+
+    def __init__(
+        self,
+        gui_controller: GuiController,
+        capability_adapter: LiveCapabilityAdapter | None = None,
+    ) -> None:
+        self._gui = gui_controller
+        self._caps = capability_adapter or LiveCapabilityAdapter()
+
+    def supported_sources(self) -> tuple[str, ...]:
+        return self._SUPPORTED_SOURCES
+
+    def unavailable_sources(self) -> dict[str, str]:
+        return {
+            "workspace_files": (
+                "Workspace file-content indexing is not implemented in this milestone; "
+                "use Workspace Explorer to browse approved folders."
+            )
+        }
+
+    def search(self, request: GlobalSearchRequest) -> GlobalSearchResponseDTO:
+        raw_q = (request.query or "").strip()
+        if not raw_q:
+            return GlobalSearchResponseDTO(
+                query="",
+                results=[],
+                source_errors={},
+                unavailable_sources=self.unavailable_sources(),
+                total_count=0,
+            )
+
+        q_lower = raw_q.lower()
+        limit = max(1, min(int(request.limit or 50), 200))
+        requested = set(request.source_types) if request.source_types else set(self._SUPPORTED_SOURCES)
+
+        results: list[GlobalSearchResultDTO] = []
+        source_errors: dict[str, str] = {}
+        seen_ids: set[str] = set()
+
+        for src in requested:
+            if src not in self._SUPPORTED_SOURCES and src not in self.unavailable_sources():
+                source_errors[src] = f"Unknown search source '{src}'."
+
+        if "conversations" in requested:
+            try:
+                for item in self._search_conversations(q_lower):
+                    if item.result_id not in seen_ids:
+                        seen_ids.add(item.result_id)
+                        results.append(item)
+            except Exception as exc:
+                source_errors["conversations"] = f"Conversation search unavailable: {exc}"
+
+        if "activity" in requested:
+            try:
+                for item in self._search_activity(q_lower):
+                    if item.result_id not in seen_ids:
+                        seen_ids.add(item.result_id)
+                        results.append(item)
+            except Exception as exc:
+                source_errors["activity"] = f"Activity search unavailable: {exc}"
+
+        if "artifacts" in requested:
+            try:
+                for item in self._search_artifacts(q_lower):
+                    if item.result_id not in seen_ids:
+                        seen_ids.add(item.result_id)
+                        results.append(item)
+            except Exception as exc:
+                source_errors["artifacts"] = f"Artifact search unavailable: {exc}"
+
+        if "capabilities" in requested:
+            try:
+                for item in self._search_capabilities(q_lower):
+                    if item.result_id not in seen_ids:
+                        seen_ids.add(item.result_id)
+                        results.append(item)
+            except Exception as exc:
+                source_errors["capabilities"] = f"Capability search unavailable: {exc}"
+
+        total = len(results)
+        return GlobalSearchResponseDTO(
+            query=raw_q,
+            results=results[:limit],
+            source_errors=source_errors,
+            unavailable_sources=self.unavailable_sources(),
+            total_count=total,
+        )
+
+    def _search_conversations(self, q_lower: str) -> list[GlobalSearchResultDTO]:
+        chat_store = getattr(self._gui, "chat_store", None)
+        if chat_store is None or not chat_store.is_available:
+            raise RuntimeError("ChatStore is unavailable.")
+
+        matches: list[tuple[int, str, GlobalSearchResultDTO]] = []
+        for sess in chat_store.list_sessions(limit=50):
+            title_hit = q_lower in (sess.title or "").lower()
+            msgs = chat_store.get_messages(sess.id)
+            matched_msg = None
+            if not title_hit:
+                for msg in msgs:
+                    if q_lower in (msg.content or "").lower():
+                        matched_msg = msg
+                        break
+            if title_hit or matched_msg is not None:
+                ts_iso = ""
+                try:
+                    ts_iso = datetime.fromtimestamp(float(sess.updated_at), tz=timezone.utc).isoformat()
+                except Exception:
+                    pass
+                excerpt = (
+                    f"Conversation title match ({len(msgs)} messages)"
+                    if title_hit
+                    else _make_excerpt(matched_msg.content, q_lower)
+                )
+                dto = GlobalSearchResultDTO(
+                    result_id=f"conv:{sess.id}",
+                    source_type="conversations",
+                    title=redact_secrets(sess.title or "Untitled Chat"),
+                    excerpt=excerpt,
+                    timestamp_iso=ts_iso,
+                    resource_id=sess.id,
+                    subtitle=f"{len(msgs)} message(s)",
+                )
+                matches.append((0 if title_hit else 1, ts_iso, dto))
+
+        matches.sort(key=lambda t: (t[0], t[1]), reverse=False)
+        # Title hits first, then newest timestamp descending within same rank
+        matches.sort(key=lambda t: (t[0], "" if not t[1] else t[1]), reverse=False)
+        title_hits = sorted([m for m in matches if m[0] == 0], key=lambda x: x[1], reverse=True)
+        msg_hits = sorted([m for m in matches if m[0] == 1], key=lambda x: x[1], reverse=True)
+        return [m[2] for m in title_hits + msg_hits]
+
+    def _search_activity(self, q_lower: str) -> list[GlobalSearchResultDTO]:
+        records = self._gui.get_history_records()
+        matches: list[tuple[str, GlobalSearchResultDTO]] = []
+        for rec in records:
+            facts = describe_record(rec)
+            raw_msg = redact_secrets(getattr(rec, "raw_message", "") or "")
+            req_id = getattr(rec, "request_id", "") or ""
+            intent = getattr(getattr(rec, "plan", None), "intent", "") or ""
+            tool = getattr(getattr(rec, "plan", None), "tool", "") or ""
+            tool_msg = redact_secrets(getattr(getattr(rec, "tool_result", None), "message", "") or "")
+            haystack = " ".join((raw_msg, req_id, intent, tool, tool_msg)).lower()
+            if q_lower not in haystack:
+                continue
+
+            ts_iso = ""
+            try:
+                ts_iso = datetime.fromtimestamp(float(rec.timestamp), tz=timezone.utc).isoformat()
+            except Exception:
+                pass
+            excerpt_source = tool_msg if q_lower in tool_msg.lower() else f"Intent: {intent or 'unknown'} · Tool: {tool or 'none'}"
+            dto = GlobalSearchResultDTO(
+                result_id=f"act:{req_id}",
+                source_type="activity",
+                title=raw_msg or req_id,
+                excerpt=_make_excerpt(excerpt_source, q_lower),
+                timestamp_iso=ts_iso,
+                resource_id=req_id,
+                subtitle=f"{facts['label']} · {req_id}",
+            )
+            matches.append((ts_iso, dto))
+
+        matches.sort(key=lambda x: x[0], reverse=True)
+        return [m[1] for m in matches]
+
+    def _search_artifacts(self, q_lower: str) -> list[GlobalSearchResultDTO]:
+        authority = getattr(getattr(self._gui, "controller", None), "authority", None)
+        matches: list[tuple[str, GlobalSearchResultDTO]] = []
+        for art in self._gui.get_artifacts():
+            meta = getattr(art, "metadata", {}) or {}
+            raw_path = meta.get("path") or meta.get("file_path") or meta.get("target_path")
+
+            # Security invariant: never expose unauthorized file paths or snippets
+            if raw_path and isinstance(raw_path, str):
+                if authority is None:
+                    continue
+                auth = authority.check_authorization(raw_path, FileOperation.READ)
+                if not auth.allowed:
+                    continue
+
+            name = redact_secrets(art.name or "")
+            art_id = art.id or ""
+            art_type = art.type.value if hasattr(art.type, "value") else str(art.type)
+            content = redact_secrets(art.content or "")
+            if q_lower not in name.lower() and q_lower not in art_id.lower() and q_lower not in content.lower():
+                continue
+
+            ts_iso = ""
+            try:
+                ts_iso = datetime.fromtimestamp(float(art.timestamp), tz=timezone.utc).isoformat()
+            except Exception:
+                pass
+            dto = GlobalSearchResultDTO(
+                result_id=f"art:{art_id}",
+                source_type="artifacts",
+                title=name,
+                excerpt=_make_excerpt(content, q_lower) or f"{art_type.upper()} artifact",
+                timestamp_iso=ts_iso,
+                resource_id=art_id,
+                subtitle=f"{art_type.upper()} · {art_id}",
+            )
+            matches.append((ts_iso, dto))
+
+        matches.sort(key=lambda x: x[0], reverse=True)
+        return [m[1] for m in matches]
+
+    def _search_capabilities(self, q_lower: str) -> list[GlobalSearchResultDTO]:
+        matches: list[GlobalSearchResultDTO] = []
+        for cap in self._caps.list_capabilities():
+            haystack = " ".join((cap.capability_id, cap.display_name, cap.description, cap.category)).lower()
+            if q_lower not in haystack:
+                continue
+            matches.append(
+                GlobalSearchResultDTO(
+                    result_id=f"cap:{cap.capability_id}",
+                    source_type="capabilities",
+                    title=cap.display_name,
+                    excerpt=_make_excerpt(cap.description, q_lower),
+                    resource_id=cap.capability_id,
+                    subtitle=f"{cap.category} · {cap.readiness.value}",
+                )
+            )
+        matches.sort(key=lambda c: c.title.lower())
+        return matches

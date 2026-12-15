@@ -15,7 +15,7 @@ import requests
 from app.config.settings import MODEL_NAME, OLLAMA_URL, REQUEST_TIMEOUT
 from app.core.logger import RequestLogger
 from app.core.timing import record_timing, record_metadata
-from app.llm.providers import LLMProviderAdapter, LLMProviderError, ProviderErrorCategory
+from app.llm.providers import LLMProviderAdapter, LLMProviderError, ProviderErrorCategory, classify_model_capability
 from app.llm.registry import get_default_provider_registry
 from app.llm.service import LLMService
 
@@ -73,6 +73,8 @@ class LLMClient(LLMService):
                 provider_id=provider_id,
             )
 
+        candidate.ensure_text_generation_capable(model_id)
+
         if validate:
             status = candidate.validate_connection()
             if not status.get("connected", False):
@@ -87,11 +89,35 @@ class LLMClient(LLMService):
                     f"Model '{model_id}' is not available on provider '{provider_id}'.",
                     provider_id=provider_id,
                 )
+            if model_id:
+                meta_map = status.get("model_metadata") or {}
+                meta = meta_map.get(model_id) if isinstance(meta_map, dict) else None
+                if meta is not None and not meta.supports_text_generation:
+                    raise LLMProviderError(
+                        ProviderErrorCategory.UNSUPPORTED_OPERATION,
+                        f"Model '{model_id}' ({meta.capability_category.value}) does not support text generation.",
+                        provider_id=provider_id,
+                    )
 
         with self._lock:
             self._adapter = candidate
         logger.info("Switched active LLM provider to '%s' (model='%s').", provider_id, model_id)
         return candidate
+
+    def ensure_text_generation_capable(self, model_id: str | None = None) -> None:
+        """Fail closed if active/requested model is not verified for text generation."""
+        if self._adapter is not None:
+            self._adapter.ensure_text_generation_capable(model_id or self._adapter.active_model)
+            return
+        target = (model_id or MODEL_NAME or "").strip()
+        if target:
+            cat, ok = classify_model_capability(target)
+            if not ok:
+                raise LLMProviderError(
+                    ProviderErrorCategory.UNSUPPORTED_OPERATION,
+                    f"Model '{target}' ({cat.value}) is not compatible with text generation.",
+                    provider_id="ollama",
+                )
 
     def abort(self) -> None:
         """Immediately abort any active in-flight HTTP request."""
