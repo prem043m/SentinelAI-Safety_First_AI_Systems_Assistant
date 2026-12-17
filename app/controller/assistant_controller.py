@@ -23,7 +23,14 @@ if TYPE_CHECKING:
 
 from app.audit.store import AuditStore
 from app.context.manager import ContextManager, PendingConfirmation
-from app.core.history import ExecutionHistory, ExecutionRecord, normalize_outcome
+from app.core.history import ExecutionHistory, ExecutionOutcome, ExecutionRecord, normalize_outcome
+from app.core.lifecycle import (
+    ExecutionLifecycleRecord,
+    FailureCategory,
+    LifecycleState,
+    classify_failure,
+)
+from app.core.recovery import ExecutionCheckpointStore, RecoveryEngine
 from app.core.logger import RequestLogger
 from app.core.request_context import generate_request_id, request_id_scope
 from app.core.timing import clear_timings, get_timings, record_timing, timer_scope, get_metadata, record_metadata
@@ -32,6 +39,7 @@ from app.planner.planner import Planner
 from app.policy.confirmation import compute_plan_hash, format_confirmation_message
 from app.policy.engine import PolicyEngine
 from app.policy.version import POLICY_VERSION
+from app.interaction.router import InteractionMode, InteractionRouter
 from app.tools.executor import ToolExecutor
 from app.tools.registry import create_default_registry
 from app.workflows.workflow_executor import WorkflowExecutor
@@ -67,10 +75,16 @@ class AssistantController:
         history: ExecutionHistory | None = None,
         authority: ArchonAuthority | None = None,
         audit: AuditStore | None = None,
+        checkpoint_store: ExecutionCheckpointStore | None = None,
     ) -> None:
         self.context_manager = context_manager or ContextManager()
         self.planner = planner or Planner()
         self.policy = policy or PolicyEngine()
+        self.interaction_router = InteractionRouter(
+            registry=getattr(self.policy, "_registry", None),
+            planner=self.planner,
+        )
+        self.last_interaction_mode = InteractionMode.CHAT
         self.executor = executor or ToolExecutor(
             create_default_registry(
                 context_manager=self.context_manager,
@@ -109,6 +123,21 @@ class AssistantController:
         self._was_last_request_streamed = False
         self._workflow_outcome_override: str | None = None
         self._confirmation_lock = threading.Lock()
+        self._pending_quiz: bool = False
+        self._last_quiz_session: Any = None
+        self.recovery_engine = RecoveryEngine(checkpoint_store)
+        self._lifecycle_records: dict[str, ExecutionLifecycleRecord] = {}
+        self._last_lifecycle_record: ExecutionLifecycleRecord | None = None
+
+    @property
+    def last_quiz_session(self) -> Any:
+        """The QuizSession created during the most recent request, if any."""
+        return self._last_quiz_session
+
+    @property
+    def last_lifecycle_record(self) -> ExecutionLifecycleRecord | None:
+        """The ExecutionLifecycleRecord finalized for the most recent request."""
+        return self._last_lifecycle_record
 
     @property
     def authority(self) -> ArchonAuthority:
@@ -196,9 +225,79 @@ class AssistantController:
                     with timer_scope("context_entry"):
                         self.context_manager.add_user_message(message)
 
-                    # 3. Planning
+                    # 3. Interaction Routing & Planning
                     with timer_scope("planning"):
-                        plan = self.planner.create_plan(message)
+                        self._last_quiz_session = None
+                        if self._pending_quiz and not message.lstrip().startswith("/"):
+                            self._pending_quiz = False
+                            response, success, outcome = self._execute_quiz_target(message.strip())
+                            with timer_scope("context_entry"):
+                                self.context_manager.add_notice(response)
+                            return response
+
+                        if message.lstrip().startswith("/"):
+                            routed = self.interaction_router.route(message)
+                            self.last_interaction_mode = routed.mode
+                            if routed.error is not None:
+                                outcome = "UNSUPPORTED"
+                                success = False
+                                response = routed.error.message
+                                with timer_scope("context_entry"):
+                                    self.context_manager.add_notice(response)
+                                return response
+                            if routed.mode is InteractionMode.SESSION:
+                                if routed.session_action == "quiz":
+                                    if routed.parsed and routed.parsed.args:
+                                        response, success, outcome = self._execute_quiz_target(routed.parsed.args[0])
+                                    else:
+                                        self._pending_quiz = True
+                                        outcome = "ANSWERED"
+                                        success = True
+                                        response = (
+                                            "What would you like to be quizzed on? "
+                                            "You can give me a topic, such as Python, or a document, such as README.md."
+                                        )
+                                else:
+                                    outcome = "ANSWERED"
+                                    success = True
+                                    response = self._handle_session_command(routed.session_action or "help")
+                                with timer_scope("context_entry"):
+                                    self.context_manager.add_notice(response)
+                                return response
+                            if routed.parsed and routed.parsed.name == "quiz" and routed.parsed.args:
+                                response, success, outcome = self._execute_quiz_target(routed.parsed.args[0])
+                                with timer_scope("context_entry"):
+                                    self.context_manager.add_notice(response)
+                                return response
+                            assert routed.plan is not None
+                            plan = routed.plan
+                        else:
+                            from app.quiz import extract_natural_language_quiz_request
+
+                            is_quiz, quiz_target = extract_natural_language_quiz_request(message)
+                            if is_quiz:
+                                self.last_interaction_mode = InteractionMode.RULE
+                                if quiz_target is None:
+                                    self._pending_quiz = True
+                                    outcome = "ANSWERED"
+                                    success = True
+                                    response = (
+                                        "What would you like to be quizzed on? "
+                                        "You can give me a topic, such as Python, or a document, such as README.md."
+                                    )
+                                else:
+                                    response, success, outcome = self._execute_quiz_target(quiz_target)
+                                with timer_scope("context_entry"):
+                                    self.context_manager.add_notice(response)
+                                return response
+
+                            plan = self.planner.create_plan(message)
+                            self.last_interaction_mode = (
+                                InteractionMode.CHAT
+                                if getattr(plan, "intent", None) == "chat"
+                                and len(getattr(plan, "steps", ()) or ()) <= 1
+                                else InteractionMode.RULE
+                            )
 
                     if plan.outcome == PlanOutcome.UNSUPPORTED:
                         outcome = "UNSUPPORTED"
@@ -714,6 +813,102 @@ class AssistantController:
         self.history.add_record(record)
         if self.audit is not None:
             self.audit.append(record)
+        self._record_lifecycle_snapshot(record, result=result, confirmation_status=confirmation_status, risk_status=risk_status)
+
+    def _record_lifecycle_snapshot(
+        self,
+        record: ExecutionRecord,
+        *,
+        result: Any,
+        confirmation_status: str,
+        risk_status: str,
+    ) -> None:
+        lc = ExecutionLifecycleRecord.create_default(record.request_id, record.raw_message)
+        if record.plan is not None:
+            lc.intent = str(getattr(record.plan, "intent", "") or "")
+            lc.tool = str(getattr(record.plan, "tool", "") or "")
+        lc.risk_level = risk_status if risk_status and risk_status != "N/A" else "LOW"
+
+        eff = record.effective_outcome
+        lc.set_step_state("planning", "completed", result_summary=f"Intent: {lc.intent or 'chat'}")
+        lc.set_step_state("validation", "completed" if eff != ExecutionOutcome.UNSUPPORTED else "failed")
+
+        if record.policy_decision is not None:
+            allowed = bool(getattr(record.policy_decision, "allowed", False))
+            lc.set_step_state(
+                "authorization",
+                "completed" if allowed else "failed",
+                result_summary=str(getattr(record.policy_decision, "reason", "") or ""),
+            )
+        else:
+            lc.set_step_state("authorization", "skipped")
+
+        if eff == ExecutionOutcome.AWAITING_CONFIRMATION:
+            lc.set_step_state("approval", "active", result_summary="Awaiting user decision")
+            lc.state = LifecycleState.AWAITING_APPROVAL
+            pending = self.context_manager.pending_confirmation
+            if pending is not None:
+                lc.approval_nonce = pending.nonce
+                lc.approval_expires_at = pending.timestamp + self.CONFIRMATION_TTL_SECONDS
+                lc.plan_hash = pending.plan_hash
+        elif confirmation_status in ("ACCEPTED", "REJECTED", "EXPIRED"):
+            lc.set_step_state(
+                "approval",
+                "completed" if confirmation_status == "ACCEPTED" else "failed",
+                result_summary=f"Approval {confirmation_status.lower()}",
+            )
+        else:
+            lc.set_step_state("approval", "skipped")
+
+        res_msg = str(getattr(result, "message", "") or "")
+        if eff in (ExecutionOutcome.SUCCEEDED, ExecutionOutcome.ANSWERED, ExecutionOutcome.PARTIALLY_SUCCEEDED):
+            lc.set_step_state("execution", "completed", result_summary=res_msg)
+            lc.set_step_state("observation", "completed")
+            lc.set_step_state("completion", "completed")
+            lc.state = LifecycleState.SUCCEEDED
+            lc.result_summary = res_msg[:300]
+        elif eff == ExecutionOutcome.CANCELLED:
+            lc.set_step_state("execution", "failed", error_message="Cancelled")
+            lc.set_step_state("completion", "failed", error_message="Cancelled")
+            lc.state = LifecycleState.CANCELLED
+            if confirmation_status == "EXPIRED":
+                lc.failure_category = FailureCategory.APPROVAL_EXPIRED
+                lc.failure_explanation = "Approval expired before execution."
+        elif eff == ExecutionOutcome.DENIED:
+            lc.set_step_state("completion", "failed", error_message=res_msg or "Denied")
+            lc.state = LifecycleState.REJECTED
+            lc.failure_category = (
+                FailureCategory.APPROVAL_REJECTED
+                if confirmation_status == "REJECTED"
+                else classify_failure(res_msg, outcome=eff.value)
+            )
+            lc.failure_explanation = res_msg or "Operation was denied."
+        elif eff != ExecutionOutcome.AWAITING_CONFIRMATION:
+            lc.set_step_state("execution", "failed", error_message=res_msg)
+            lc.set_step_state("completion", "failed", error_message=res_msg)
+            lc.state = LifecycleState.FAILED
+            lc.failure_category = classify_failure(res_msg, outcome=eff.value)
+            lc.failure_explanation = res_msg or "Execution failed."
+
+        self._lifecycle_records[lc.execution_id] = lc
+        self._last_lifecycle_record = lc
+        self.recovery_engine.store.save(lc)
+
+    def get_lifecycle_record(self, execution_id: str) -> ExecutionLifecycleRecord | None:
+        return self._lifecycle_records.get(execution_id) or self.recovery_engine.store.get(execution_id)
+
+    def get_incomplete_executions(self) -> list[ExecutionLifecycleRecord]:
+        return self.recovery_engine.store.mark_interrupted_on_startup()
+
+    def retry_execution(self, execution_id: str) -> str:
+        """Safely retry an eligible idempotent execution after revalidating policy."""
+        rec = self.get_lifecycle_record(execution_id)
+        if rec is None:
+            return f"Execution '{execution_id}' was not found."
+        assessment = self.recovery_engine.begin_recovery(rec)
+        if not assessment.eligible:
+            return f"Recovery blocked: {assessment.reason}"
+        return self.process_message(rec.user_request)
 
     def warm_up(self) -> dict[str, Any]:
         """Verify LLM connection status and warm/load the model.
@@ -790,6 +985,96 @@ class AssistantController:
     def is_cancellation_requested(self) -> bool:
         """Return True if cancellation has been requested."""
         return getattr(self, "_cancellation_requested", False)
+
+    def _handle_session_command(self, action: str) -> str:
+        """Format deterministic responses for built-in slash session commands."""
+        if action == "help":
+            return (
+                "Available commands:\n"
+                "- /ls [path] — List files in an approved folder\n"
+                "- /read <path> — Read a UTF-8 file\n"
+                "- /find <pattern> [path] — Search files in an approved folder\n"
+                "- /info <path> — Show file metadata\n"
+                "- /app <name> — Launch an approved application\n"
+                "- /summarize <path> — Read and summarize a file\n"
+                "- /quiz [topic|path] — Start an interactive quiz on a topic or document\n"
+                "- /clip | /copy <text> — Read or write clipboard\n"
+                "- /sysinfo | /pyver | /gitver — System diagnostics\n"
+                "- /recent | /reset | /workspace remove — Session & workspace controls"
+            )
+        if action == "reset":
+            self.context_manager.clear()
+            return "Session context reset."
+        if action == "recent":
+            return "Use the sidebar Recent Chats list to switch or restore sessions."
+        if action == "workspace":
+            return "Workspace cleared from active selection (approved folders unchanged)."
+        return "Done."
+
+    def _get_llm_client(self) -> Any:
+        if hasattr(self.executor, "_registry"):
+            chat_tool = self.executor._registry.get("llm")
+            return getattr(chat_tool, "_llm", None) or getattr(chat_tool, "llm_client", None)
+        return None
+
+    def _execute_quiz_target(self, target: str) -> tuple[str, bool, str]:
+        """Execute a topic or document-grounded quiz through existing security gates."""
+        from app.quiz import (
+            QuizGenerationError,
+            generate_document_quiz,
+            generate_topic_quiz,
+            is_document_target,
+        )
+
+        clean_target = (target or "").strip().strip("'\"")
+        if not clean_target:
+            self._pending_quiz = True
+            return (
+                "What would you like to be quizzed on? "
+                "You can give me a topic, such as Python, or a document, such as README.md.",
+                True,
+                "ANSWERED",
+            )
+
+        llm_client = self._get_llm_client()
+
+        if is_document_target(clean_target):
+            read_plan = Plan(intent="read_file", tool="filesystem", parameters={"path": clean_target})
+            decision = self.policy.evaluate(read_plan)
+            if not decision.allowed:
+                return (decision.reason or f"Access denied for '{clean_target}'.", False, "DENIED")
+
+            read_result = self.executor.execute(read_plan)
+            if not read_result or not read_result.success:
+                err_msg = read_result.message if read_result else f"Could not read '{clean_target}'."
+                return (err_msg, False, "FAILED")
+
+            content = (getattr(read_result, "data", None) or {}).get("content", "")
+            try:
+                session = generate_document_quiz(clean_target, content, llm_client=llm_client)
+            except QuizGenerationError as exc:
+                return (str(exc), False, "FAILED")
+
+            self._last_quiz_session = session
+            note = f"\n\n{session.coverage_note}" if session.coverage_note else ""
+            return (
+                f"Started **{session.title}** ({session.total_questions} questions grounded in `{clean_target}`).{note}",
+                True,
+                "SUCCESS",
+            )
+
+        # Topic quiz — never touches FilesystemTool
+        try:
+            session = generate_topic_quiz(clean_target, llm_client=llm_client)
+        except QuizGenerationError as exc:
+            return (str(exc), False, "FAILED")
+
+        self._last_quiz_session = session
+        return (
+            f"Started **{session.title}** ({session.total_questions} questions on {clean_target}).",
+            True,
+            "SUCCESS",
+        )
 
     def _handle_workflow_result(
         self,

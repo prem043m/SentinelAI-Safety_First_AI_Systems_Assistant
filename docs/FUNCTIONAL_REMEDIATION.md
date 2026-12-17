@@ -95,8 +95,17 @@ Completed all Phase 0 stabilization tasks (`docs/superpowers/plans/2026-12-03-ph
 - **R0-018 / R0-020 (Done):** `last_prompt.txt` dumps are opt-in only (`SENTINELAI_DEBUG_PROMPT=1`); `ExecutionHistory` (`max_records=200`) and `ArtifactStore` (`max_artifacts=50`) evict oldest entries first.
 - **Packaging & Tests (Done):** Added `requests` to `requirements.txt`, removed unused `ollama`/`python-dotenv`, updated stale `README.md` claims, and retired `verification_tests/` into `tests/test_regression_fixed_vulns.py`.
 
-## Still open after Phase 0
+## Phase 1 — Manifest-Driven Capability Registry (Done)
+
+Completed all Phase 1 capability-registry tasks (`docs/superpowers/plans/2026-12-11-phase-1-capability-registry.md`):
+
+- **R0-044 (Done):** Introduced strict immutable capability manifest models (`app/registry/manifest.py`), built-in manifests covering all eight tool domains (`app/registry/builtins.py`), and `ManifestRegistry` (`app/registry/store.py`) enforcing built-in risk/confirmation/allowed/implemented floors, no tool rebinding, reserved tool guards, atomic registration, and corrupt user manifest quarantine.
+- **Policy & Executor Unification (Done):** Derived `app/policy/rules.py`, `PolicyEngine`, `ToolExecutor`, and `SettingsView` capability permissions directly from `ManifestRegistry` while preserving frozen golden snapshots and read-only compatibility views.
+- **Planner & Prompt Unification (Done):** Unified `CapabilityLoader.load_from_manifest_registry()` and `DefaultPromptBuilder` around `ManifestRegistry`, excluding disallowed/unimplemented intents from LLM prompts and syncing confirmation/risk metadata.
+- **App & Folder Projections (Done):** Added `app/registry/projections.py` and `ManifestRegistry.sync_user_scopes()` to project approved applications and Archon filesystem roots into `ManifestRegistry` without changing `applications.json` or `sandbox.json` persistence formats.
+
+## Still open after Phase 1
 * R0-005 / R0-006: launch-time binary integrity verification and strict application matching.
 * R0-007 / R0-008: artifact admission policy and delimiter escaping.
 * R0-015 / R0-016 / R0-017: prompt truncation order, Ollama `num_ctx`, role-separated prompts.
-* R0-019: INFO log redaction review; R0-031: pinned executable paths for terminal tool; R0-038: Python 3.11 runtime verification; R0-044: manifest-driven capability-registry unification (Phase 1).
+* R0-019: INFO log redaction review; R0-031: pinned executable paths for terminal tool; R0-038: Python 3.11 runtime verification.

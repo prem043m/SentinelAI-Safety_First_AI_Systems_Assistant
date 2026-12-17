@@ -63,7 +63,7 @@ class RulePlanner(PlannerStrategy):
 
     _SYNTHESIS_RE = re.compile(
         r"^(?:please\s+)?(?:then\s+)?(?:summari[sz]e|explain|describe|analy[sz]e|compare|combine|"
-        r"give\s+me\s+a\s+summary\s+of|tell\s+me\s+about)\b"
+        r"give\s+me\s+a\s+summary\s+of|tell\s+me\s+(?:about|what)|what(?:'s|\s+is)\s+in)\b"
         r".*\b(?:both|all|them|it|that|those|these|results?|outputs?|everything|files?|contents?|clipboard)\b",
         re.IGNORECASE,
     )
@@ -325,8 +325,8 @@ class RulePlanner(PlannerStrategy):
         """
         match = re.match(
             self._LEAD + r"(?:summari[sz]e|explain|describe|analy[sz]e|review|"
-            r"tell\s+me\s+about|what(?:'s|\s+is)\s+in)\s+(?:the\s+)?(?:file\s+)?"
-            r"(\"[^\"]+\"|'[^']+'|[^\s]+)\s*[.?!]?$",
+            r"tell\s+me\s+(?:about|what(?:'s|\s+is)\s+in)|what(?:'s|\s+is)\s+in)\s+(?:the\s+)?(?:file\s+)?"
+            r"(\"[^\"]+\"|'[^']+'|[^\s]+?)\s*[.?!]*$",
             normalized_input.strip(),
             re.IGNORECASE,
         )
@@ -371,9 +371,11 @@ class RulePlanner(PlannerStrategy):
             return (quoted.group(1) or quoted.group(2)).strip()
         text = cls._PATH_TRAILING_CLAUSE.sub("", text)
         text = re.sub(r"^(?:the\s+)?(?:file|document|folder|directory)\s+(?:named\s+|called\s+)?", "", text, flags=re.IGNORECASE)
+        text = text.rstrip(".?!,;: ").strip()
         text = re.sub(r"\s+(?:please|now|for me)\s*$", "", text, flags=re.IGNORECASE).strip()
+        text = text.rstrip(".?!,;: ").strip()
         if re.fullmatch(
-            r"(?:the\s+)?(?:current|working)(?:\s+(?:directory|folder|workspace))?|here|(?:the\s+)?workspace",
+            r"(?:the\s+)?(?:current|working)(?:\s+(?:directory|folder|workspace))?|here|(?:the\s+|my\s+)?workspace",
             text, flags=re.IGNORECASE,
         ):
             return "."
@@ -695,7 +697,7 @@ class RulePlanner(PlannerStrategy):
 
         # ── Filesystem: read file ─────────────────────────────────
         file_match = re.match(
-            self._LEAD + r"(?:read|cat|view)(?:\s+(?:the\s+)?file)?\s+(.+)",
+            self._LEAD + r"(?:(?:read|cat|view)(?:\s+(?:the\s+)?file)?|open\s+(?:the\s+)?file)\s+(.+)",
             normalized_input.strip(),
             re.IGNORECASE,
         )
@@ -711,6 +713,20 @@ class RulePlanner(PlannerStrategy):
                 )
 
         # ── Filesystem: list directory ────────────────────────────
+        # Workspace / current directory: resolved against the active workspace, never the process CWD.
+        if re.match(
+            self._LEAD + r"(?:what(?:'s|\s+is)\s+(?:in\s+)?(?:the\s+|my\s+)?(?:(?:current|working)\s+)?(?:directory|folder|workspace)"
+            r"|(?:list|show)\s+(?:me\s+)?(?:the\s+|my\s+)?(?:(?:current|working)\s+)?(?:directory|folder|workspace)"
+            r"|(?:list|show)\s+(?:the\s+)?(?:files|contents)\s+(?:here|in\s+(?:the\s+|my\s+)?(?:(?:current|working)\s+)?workspace)|ls|dir)\s*[?.!]?$",
+            normalized_input.strip(),
+            re.IGNORECASE,
+        ):
+            return Plan(
+                intent="list_directory",
+                tool="filesystem",
+                parameters={"path": "."},
+            )
+
         list_match = re.match(
             self._LEAD
             + r"(?:list(?:\s+(?:the\s+)?(?:directory|folder|files\s+in|files\s+of|contents\s+of|files))?"
@@ -725,20 +741,6 @@ class RulePlanner(PlannerStrategy):
                 intent="list_directory",
                 tool="filesystem",
                 parameters={"path": self._normalize_list_path(list_match.group(1))},
-            )
-
-        # Workspace / current directory: resolved against the active workspace, never the process CWD.
-        if re.match(
-            self._LEAD + r"(?:what(?:'s|\s+is)\s+(?:in\s+)?(?:the\s+|my\s+)?(?:current|working)\s+(?:directory|folder)"
-            r"|(?:list|show)\s+(?:me\s+)?(?:the\s+)?(?:current|working)\s+(?:directory|folder)"
-            r"|(?:list|show)\s+(?:the\s+)?(?:files|contents)\s+(?:here|in\s+(?:the\s+)?workspace)|ls|dir)\s*[?.!]?$",
-            normalized_input.strip(),
-            re.IGNORECASE,
-        ):
-            return Plan(
-                intent="list_directory",
-                tool="filesystem",
-                parameters={"path": "."},
             )
 
 

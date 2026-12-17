@@ -48,7 +48,8 @@ def test_clipboard_read_then_summarize_it(controller):
         mock_generate.assert_called_once()
         prompt_arg = mock_generate.call_args[0][0]
         assert "[RELEVANT ARTIFACTS]" in prompt_arg
-        assert art.id in prompt_arg
+        assert art.id not in prompt_arg
+        assert art.name in prompt_arg
         assert "SentinelAI clipboard test 12345" in prompt_arg
 
 
@@ -83,7 +84,8 @@ def test_terminal_command_then_query_output(controller):
         assert "Python 3.13.5" in res
         prompt_arg = mock_generate.call_args[0][0]
         assert "[RELEVANT ARTIFACTS]" in prompt_arg
-        assert art.id in prompt_arg
+        assert art.id not in prompt_arg
+        assert art.name in prompt_arg
         assert "Python 3.13.5" in prompt_arg
 
 

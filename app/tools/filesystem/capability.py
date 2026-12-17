@@ -97,11 +97,95 @@ class FilesystemCapabilityProvider(CapabilityProvider):
             risk_level="normal",
         )
 
-        return ToolCapability(
+        search_files_intent = IntentCapability(
+            id="filesystem.search",
+            name="search_files",
+            description="Searches for files within an approved root with depth and result caps.",
             tool_name="filesystem",
-            description="Reads files and lists directories",
             category=CapabilityCategory.FILESYSTEM,
             version="1.0.0",
-            intents=(read_file_intent, list_directory_intent),
-            supported_operations=("read_file", "list_directory"),
+            priority=85,
+            preferred=True,
+            tags=("file", "search", "find", "filesystem"),
+            parameters=(
+                ParameterDefinition(
+                    name="path",
+                    type=ParameterType.PATH,
+                    description="approved directory path to search",
+                    required=True,
+                ),
+                ParameterDefinition(
+                    name="pattern",
+                    type=ParameterType.STRING,
+                    description="filename substring or glob pattern",
+                    required=True,
+                ),
+            ),
+            examples=ExampleDataset(
+                examples=(
+                    ExampleCommand(
+                        user_input="Find markdown files in docs",
+                        expected_intent="search_files",
+                        expected_tool="filesystem",
+                        expected_parameters={"path": "docs", "pattern": "*.md"},
+                    ),
+                )
+            ),
+            preconditions=("Directory path within allowed roots",),
+            postconditions=("Bounded matching file list returned",),
+            constraints={"max_depth": 10, "max_results": 100},
+            consumes_artifacts=(),
+            produces_artifacts=(ArtifactType.DIRECTORY,),
+            estimated_latency_ms=80,
+            requires_confirmation=False,
+            side_effects=False,
+            risk_level="low",
+        )
+
+        file_info_intent = IntentCapability(
+            id="filesystem.info",
+            name="file_info",
+            description="Inspects file or directory metadata inside an approved root.",
+            tool_name="filesystem",
+            category=CapabilityCategory.FILESYSTEM,
+            version="1.0.0",
+            priority=80,
+            preferred=True,
+            tags=("file", "info", "metadata", "stat", "filesystem"),
+            parameters=(
+                ParameterDefinition(
+                    name="path",
+                    type=ParameterType.PATH,
+                    description="path to inspect",
+                    required=True,
+                ),
+            ),
+            examples=ExampleDataset(
+                examples=(
+                    ExampleCommand(
+                        user_input="Show file info for README.md",
+                        expected_intent="file_info",
+                        expected_tool="filesystem",
+                        expected_parameters={"path": "README.md"},
+                    ),
+                )
+            ),
+            preconditions=("Path within allowed roots",),
+            postconditions=("File metadata returned",),
+            constraints={},
+            consumes_artifacts=(),
+            produces_artifacts=(),
+            estimated_latency_ms=20,
+            requires_confirmation=False,
+            side_effects=False,
+            risk_level="low",
+        )
+
+        return ToolCapability(
+            tool_name="filesystem",
+            description="Reads files, lists directories, searches files, and inspects file metadata",
+            category=CapabilityCategory.FILESYSTEM,
+            version="1.0.0",
+            intents=(read_file_intent, list_directory_intent, search_files_intent, file_info_intent),
+            supported_operations=("read_file", "list_directory", "search_files", "file_info"),
         )

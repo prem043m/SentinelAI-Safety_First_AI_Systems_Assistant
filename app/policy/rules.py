@@ -1,221 +1,56 @@
-from app.policy.risk import RiskLevel
+"""Policy rule facade backed by the authoritative ManifestRegistry.
+
+All policy metadata, intent-to-tool bindings, and implemented capability flags
+are derived from ``app.registry.ManifestRegistry``. No duplicated rule tables
+are maintained here.
+"""
+
+from __future__ import annotations
+
+from types import MappingProxyType
+from typing import Any, Mapping
+
+from app.registry.store import ManifestRegistry
+
+_DEFAULT_REGISTRY: ManifestRegistry | None = None
 
 
-POLICY_RULES = {
-
-    "chat": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "read_clipboard": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "write_clipboard": {
-        "allowed": True,
-        "risk": RiskLevel.MEDIUM,
-        "confirmation": True,
-    },
-
-    "open_browser": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "open_url": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "search_web": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    # Future browser capabilities — pre-registered with
-    # appropriate risk levels for when they are implemented.
-    "browser_download": {
-        "allowed": True,
-        "risk": RiskLevel.MEDIUM,
-        "confirmation": True,
-    },
-
-    "browser_automation": {
-        "allowed": False,
-        "risk": RiskLevel.HIGH,
-        "confirmation": True,
-    },
-
-    "open_application": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "create_folder": {
-        "allowed": True,
-        "risk": RiskLevel.MEDIUM,
-        "confirmation": False,
-    },
-
-    "read_file": {
-        "allowed": True,
-        "risk": RiskLevel.MEDIUM,
-        "confirmation": False,
-    },
-
-    "list_directory": {
-        "allowed": True,
-        "risk": RiskLevel.MEDIUM,
-        "confirmation": False,
-    },
-
-    "delete_file": {
-        "allowed": True,
-        "risk": RiskLevel.HIGH,
-        "confirmation": True,
-    },
-
-    "delete_folder": {
-        "allowed": True,
-        "risk": RiskLevel.HIGH,
-        "confirmation": True,
-    },
-
-    "shutdown": {
-        "allowed": True,
-        "risk": RiskLevel.CRITICAL,
-        "confirmation": True,
-    },
-
-    "shutdown_system": {
-        "allowed": True,
-        "risk": RiskLevel.CRITICAL,
-        "confirmation": True,
-    },
-
-    "python_version": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "git_version": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "whoami": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "hostname": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "system_info": {
-        "allowed": True,
-        "risk": RiskLevel.MEDIUM,
-        "confirmation": False,
-    },
-
-    "where": {
-        "allowed": True,
-        "risk": RiskLevel.LOW,
-        "confirmation": False,
-    },
-
-    "unsupported_operation": {
-        "allowed": False,
-        "risk": RiskLevel.HIGH,
-        "confirmation": False,
-    },
-}
+def get_default_registry() -> ManifestRegistry:
+    """Return the process-wide default ManifestRegistry instance."""
+    global _DEFAULT_REGISTRY
+    if _DEFAULT_REGISTRY is None:
+        _DEFAULT_REGISTRY = ManifestRegistry()
+    return _DEFAULT_REGISTRY
 
 
-# ---------------------------------------------------------------------------
-# Authorization binding: an intent may only be executed by its own tool(s).
-# PolicyEngine denies any plan whose (intent, tool) pair is not listed here, and
-# ToolExecutor re-checks the same table (defence in depth). Every key of
-# POLICY_RULES must have an entry; a missing entry fails closed.
-# ---------------------------------------------------------------------------
-INTENT_TOOL_BINDING: dict[str, frozenset[str]] = {
-    "chat": frozenset({"llm", "chat"}),
-    "read_clipboard": frozenset({"clipboard"}),
-    "write_clipboard": frozenset({"clipboard"}),
-    "open_browser": frozenset({"browser"}),
-    "open_url": frozenset({"browser"}),
-    "search_web": frozenset({"browser"}),
-    "browser_download": frozenset({"browser"}),
-    "browser_automation": frozenset({"browser"}),
-    "open_application": frozenset({"application"}),
-    "create_folder": frozenset({"filesystem"}),
-    "read_file": frozenset({"filesystem"}),
-    "list_directory": frozenset({"filesystem"}),
-    "delete_file": frozenset({"filesystem"}),
-    "delete_folder": frozenset({"filesystem"}),
-    "shutdown": frozenset({"system"}),
-    "shutdown_system": frozenset({"system"}),
-    "python_version": frozenset({"terminal"}),
-    "git_version": frozenset({"terminal"}),
-    "whoami": frozenset({"terminal"}),
-    "hostname": frozenset({"terminal"}),
-    "system_info": frozenset({"terminal"}),
-    "where": frozenset({"terminal"}),
-    "unsupported_operation": frozenset({"unknown"}),
-}
+def get_policy_rule(intent: str) -> dict[str, Any] | None:
+    """Return the policy rule dictionary for *intent*, or None if undefined."""
+    op = get_default_registry().operation(intent)
+    if op is None:
+        return None
+    return {
+        "allowed": op.allowed,
+        "risk": op.risk,
+        "confirmation": op.confirmation,
+    }
 
 
 def is_authorized_pair(intent: str, tool: str) -> bool:
-    """Return True only if ``tool`` is the bound executor for ``intent``."""
-    allowed = INTENT_TOOL_BINDING.get(intent)
-    return allowed is not None and tool in allowed
-
-
-# ---------------------------------------------------------------------------
-# Implemented capabilities: the single source of truth for which operations a
-# tool can actually perform in this version. POLICY_RULES describes the risk
-# tier of an operation; an operation that is not implemented is refused by the
-# PolicyEngine as UNSUPPORTED even if a risk tier is defined for it, so policy,
-# tools and the Settings UI cannot advertise different capabilities.
-# ---------------------------------------------------------------------------
-FILESYSTEM_IMPLEMENTED_INTENTS: frozenset[str] = frozenset({"read_file", "list_directory"})
-
-IMPLEMENTED_INTENTS: frozenset[str] = frozenset(
-    {
-        "chat",
-        "read_clipboard",
-        "write_clipboard",
-        "open_url",
-        "search_web",
-        "open_application",
-        "python_version",
-        "git_version",
-        "whoami",
-        "hostname",
-        "system_info",
-        "where",
-    }
-) | FILESYSTEM_IMPLEMENTED_INTENTS
-
-# Filesystem permission levels the sandbox/Settings may grant, and whether the
-# filesystem tool can actually exercise them today.
-SUPPORTED_FILESYSTEM_PERMISSIONS: dict[str, bool] = {"read": True, "write": False, "delete": False}
+    """Return True only if *tool* is a bound executor for *intent*."""
+    return get_default_registry().is_authorized_pair(intent, tool)
 
 
 def is_implemented(intent: str) -> bool:
-    """True if some tool can really execute ``intent`` in this version."""
-    return intent in IMPLEMENTED_INTENTS
+    """Return True if a runtime tool implements *intent*."""
+    return get_default_registry().is_implemented(intent)
 
+
+# Read-only compatibility views derived from the default ManifestRegistry.
+_reg = get_default_registry()
+POLICY_RULES: Mapping[str, dict[str, Any]] = MappingProxyType(_reg.as_policy_rules())
+INTENT_TOOL_BINDING: Mapping[str, frozenset[str]] = MappingProxyType(_reg.as_intent_tool_binding())
+FILESYSTEM_IMPLEMENTED_INTENTS: frozenset[str] = _reg.filesystem_implemented_intents()
+IMPLEMENTED_INTENTS: frozenset[str] = _reg.implemented_intents()
+SUPPORTED_FILESYSTEM_PERMISSIONS: Mapping[str, bool] = MappingProxyType(
+    _reg.supported_filesystem_permissions()
+)

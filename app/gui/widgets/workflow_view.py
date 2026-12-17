@@ -88,6 +88,8 @@ class WorkflowView(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._cards: list[QWidget] = []
+        self._active_plan_id: str | None = None
+        self._step_results: dict[str, WorkflowStepResult] = {}
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -137,11 +139,13 @@ class WorkflowView(QWidget):
             self.steps_layout.removeWidget(card)
             card.deleteLater()
         self._cards.clear()
+        self._step_results.clear()
+        self._active_plan_id = None
         self.empty_lbl.setVisible(True)
         self.stop_btn.setEnabled(False)
 
     def update_workflow(self, wf_result: WorkflowResult, is_running: bool = False) -> None:
-        """Render workflow steps from a WorkflowResult."""
+        """Render workflow steps from a WorkflowResult, preserving prior steps for resumed plans."""
         for card in self._cards:
             self.steps_layout.removeWidget(card)
             card.deleteLater()
@@ -149,14 +153,24 @@ class WorkflowView(QWidget):
 
         steps = getattr(wf_result, "step_results", [])
         if not steps:
+            self._step_results.clear()
+            self._active_plan_id = None
             self.empty_lbl.setVisible(True)
             self.stop_btn.setEnabled(False)
             return
 
+        plan_id = getattr(wf_result, "plan_id", None)
+        if plan_id != self._active_plan_id:
+            self._step_results.clear()
+            self._active_plan_id = plan_id
+
+        for step_res in steps:
+            self._step_results[step_res.step_id] = step_res
+
         self.empty_lbl.setVisible(False)
         self.stop_btn.setEnabled(is_running)
 
-        for step_res in steps:
+        for step_res in self._step_results.values():
             card = WorkflowStepCard(step_res, parent=self.container)
             self._cards.append(card)
             self.steps_layout.insertWidget(self.steps_layout.count() - 1, card)

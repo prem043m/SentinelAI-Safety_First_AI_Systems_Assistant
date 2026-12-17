@@ -21,65 +21,9 @@ def default_database_path() -> Path:
 
 def bootstrap_applications() -> tuple[Application, ...]:
     """Trusted seed applications preserved for backward compatibility."""
-    seeded = [
-        ("Calculator", "calc.exe", ("calculator",), None),
-        ("Notepad", "notepad.exe", ("notepad",), None),
-        (
-            "Google Chrome",
-            "chrome.exe",
-            ("chrome", "google chrome"),
-            {
-                "fallback_paths": [
-                    r"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-                    r"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-                ]
-            },
-        ),
-        (
-            "Microsoft Edge",
-            "msedge.exe",
-            ("edge", "microsoft edge"),
-            {
-                "fallback_paths": [
-                    r"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-                    r"C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-                ]
-            },
-        ),
-        (
-            "File Explorer",
-            "explorer.exe",
-            ("explorer", "file explorer", "files"),
-            {"fallback_paths": [r"C:\\Windows\\explorer.exe"]},
-        ),
-        (
-            "Visual Studio Code",
-            "code.cmd",
-            ("vs code", "vscode", "visual studio code"),
-            {
-                "fallback_paths": [
-                    r"C:\\Users\\%USERNAME%\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
-                    r"C:\\Program Files\\Microsoft VS Code\\Code.exe",
-                    r"C:\\Program Files (x86)\\Microsoft VS Code\\Code.exe",
-                ]
-            },
-        ),
-    ]
+    from app.registry.projections import default_seed_applications
 
-    applications: list[Application] = []
-    for name, path, aliases, metadata in seeded:
-        applications.append(
-            Application(
-                id=build_application_id(name, path, ApplicationSource.REGISTRY),
-                name=name,
-                path=path,
-                aliases=aliases,
-                approved=True,
-                source=ApplicationSource.REGISTRY,
-                metadata=metadata or {},
-            )
-        )
-    return tuple(applications)
+    return default_seed_applications()
 
 
 class ApplicationDatabase:

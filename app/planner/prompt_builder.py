@@ -11,10 +11,14 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from app.planner.capabilities.formatter import MarkdownPromptFormatter, PromptFormatter
 from app.planner.capabilities.loader import CapabilityLoader
 from app.planner.capabilities.registry import CapabilityRegistry
+
+if TYPE_CHECKING:
+    from app.registry.store import ManifestRegistry
 
 
 # ── Prompt Sections ───────────────────────────────────────────────
@@ -180,8 +184,12 @@ class DefaultPromptBuilder(PromptBuilder):
         sections: list[PromptSection] | None = None,
         registry: CapabilityRegistry | None = None,
         formatter: PromptFormatter | None = None,
+        manifest_registry: ManifestRegistry | None = None,
     ) -> None:
-        self._registry = registry or CapabilityLoader().discover_and_load()
+        if registry is not None:
+            self._registry = registry
+        else:
+            self._registry = CapabilityLoader().discover_and_load(manifest_registry=manifest_registry)
         self._formatter = formatter or MarkdownPromptFormatter()
 
         if sections is not None:

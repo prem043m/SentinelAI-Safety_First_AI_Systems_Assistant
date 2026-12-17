@@ -127,12 +127,11 @@ class ContextFormatter:
                     content_copy = content_copy[:art_char_limit] + "\n... [TRUNCATED FOR CONTEXT BUDGET]"
 
                 art_type = art.type.value.upper() if hasattr(art.type, "value") else str(art.type).upper()
-                req_id = getattr(art, "request_id", None) or art.metadata.get("request_id") or "N/A"
                 tool_name = art.metadata.get("tool") or "N/A"
 
                 parts.extend([
                     "[UNTRUSTED CONTEXT]",
-                    f"Source: artifact ({art_type}) | Tool: {tool_name} | Artifact ID: {art.id} | Request ID: {req_id}",
+                    f"Source: artifact ({art_type}) | Tool: {tool_name}",
                     f"Name: {art.name}",
                     "Content:",
                     content_copy,

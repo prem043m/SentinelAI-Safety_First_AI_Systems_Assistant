@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.history import ExecutionRecord
+from app.gui.branding import load_app_icon
 from app.gui.controllers.gui_controller import GuiController
 from app.gui.state import AppState, ViewMode
 from app.gui.theme import COMMAND_CENTER_STYLESHEET
@@ -42,6 +43,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.controller = controller or GuiController()
         self.setWindowTitle("SentinelAI — Command Center")
+        self.setWindowIcon(load_app_icon())
         self.resize(1200, 800)
         self.setMinimumSize(960, 600)
 

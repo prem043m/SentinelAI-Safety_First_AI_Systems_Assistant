@@ -59,19 +59,16 @@ def test_approve_starts_new_bubble_below_banner(qapp, monkeypatch) -> None:
     win._handle_user_message("copy hello to clipboard")
     win._on_confirmation_requested("write_clipboard", "MEDIUM", "Confirmation required.")
 
-    win.chat_area.approval_submitted.emit()
+    banners = win.chat_area.findChildren(ConfirmationBanner)
+    assert len(banners) == 1
+    banners[0].approve_btn.click()
     assert mock_ctrl.approve_confirmation.called
 
-    banner = win.chat_area.findChildren(ConfirmationBanner)[0]
+    # Resolved amber banner is folded (not left in chat stream) and approval note is tracked
+    assert win.chat_area._active_confirmation_banner is None
+    assert win.chat_area._pending_approval_note == "Approved: write_clipboard"
     active_card = win.chat_area._active_assistant_card
     assert active_card is not None
-
-    layout = win.chat_area._layout
-    banner_idx = layout.indexOf(banner)
-    card_row = active_card.parentWidget()
-    card_idx = layout.indexOf(card_row)
-    assert banner_idx >= 0
-    assert card_idx > banner_idx
     win.close()
 
 

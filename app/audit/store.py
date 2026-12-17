@@ -140,6 +140,31 @@ class AuditStore:
                 self._log_warning_once("Failed to read audit records: %s", exc)
                 return []
 
+    def list_for_execution(self, execution_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Return up to *limit* audit entries correlated to *execution_id* (read-only)."""
+        clean_id = (execution_id or "").strip()
+        safe_limit = max(0, int(limit))
+        if not clean_id or safe_limit == 0:
+            return []
+
+        with self._lock:
+            if not self._db_path.exists():
+                return []
+            with self._connect() as conn:
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute(
+                    """
+                    SELECT request_id, ts, intent, tool, outcome, risk,
+                           policy_version, parent_request_id, duration_ms, message
+                    FROM audit_log
+                    WHERE request_id = ? OR parent_request_id = ?
+                    ORDER BY id ASC
+                    LIMIT ?
+                    """,
+                    (clean_id, clean_id, safe_limit),
+                ).fetchall()
+                return [dict(row) for row in rows]
+
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(str(self._db_path), timeout=5.0)
