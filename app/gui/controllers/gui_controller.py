@@ -744,6 +744,14 @@ class GuiController(QObject):
         if not saved:
             self._active_workspace_path = ""
             return
+        if getattr(self.controller, "authority", None) is None:
+            logger.warning(
+                "Cannot restore workspace '%s': backend has no Archon authority; failing closed.",
+                saved,
+            )
+            self._active_workspace_path = ""
+            self._apply_filesystem_workspace(None)
+            return
         self._active_workspace_path = saved
         res = self.validate_workspace_path(saved)
         if res.valid:
@@ -763,7 +771,15 @@ class GuiController(QObject):
                 status="no_workspace",
                 reason="No workspace selected.",
             )
-        auth = self.controller.authority.check_authorization(clean, FileOperation.READ)
+        authority = getattr(self.controller, "authority", None)
+        if authority is None:
+            return WorkspaceValidationResult(
+                valid=False,
+                path=clean,
+                status="unavailable",
+                reason="Archon authority is unavailable.",
+            )
+        auth = authority.check_authorization(clean, FileOperation.READ)
         if not auth.allowed or auth.canonical_path is None:
             return WorkspaceValidationResult(
                 valid=False,
